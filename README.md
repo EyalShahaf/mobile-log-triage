@@ -140,6 +140,14 @@ Useful for calibrating whether any of this applies to you:
   synthetic data. No build step, no dependencies, hand-rolled SVG charts.
 - **[deck/](deck/)** — a single-file HTML deck covering the platform end to end.
 
+Both the deck and the dashboard are live, no clone required:
+
+| | |
+|---|---|
+| **The deck** | https://eyalshahaf.github.io/mobile-log-triage/deck/ |
+| **The dashboard** | https://eyalshahaf.github.io/mobile-log-triage/dashboard/ |
+| **Landing page** | https://eyalshahaf.github.io/mobile-log-triage/ |
+
 ## Scope and redaction
 
 Built at SolarEdge; published as a personal write-up with the employer's specifics removed.

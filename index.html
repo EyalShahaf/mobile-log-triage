@@ -1,0 +1,165 @@
+<!doctype html>
+<!--
+  Landing page for the GitHub Pages site only — the repo itself still shows README.md.
+  Paired with .nojekyll: Jekyll would rewrite the README's docs/*.md links to .html
+  and 404 them, so the prose lives on github.com (where its anchors work) and this
+  page exists to make the deck and the dashboard clickable.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile Log Triage — pipeline and agent write-up</title>
+<meta name="description" content="Shipping a Flutter app's logs into a central ELK cluster, then building an agent that triages them every morning. Design notes, sanitized n8n workflows, and the failure modes worth knowing.">
+<meta property="og:title" content="Mobile Log Triage">
+<meta property="og:description" content="Getting a Flutter app's logs into a central ELK cluster — then building an agent that reads them every morning so nobody has to.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://eyalshahaf.github.io/mobile-log-triage/">
+<meta property="og:image" content="https://eyalshahaf.github.io/mobile-log-triage/screenshots/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root {
+  --bg:#ffffff; --panel:#f6f8fa; --ink:#1f2933; --dim:#5b6b7c; --line:#dde3e9;
+  --a1:#2f7dd1; --a2:#8a5cd6; --a4:#2f8f5b;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0d1117; --panel:#161b22; --ink:#e6edf3; --dim:#9aa7b4; --line:#2b333c;
+    --a1:#6cb0f5; --a2:#b18cf0; --a4:#56c98a;
+  }
+}
+* { box-sizing:border-box; }
+body {
+  margin:0; background:var(--bg); color:var(--ink);
+  font:16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap { max-width:940px; margin:0 auto; padding:56px 24px 72px; }
+h1 { font-size:clamp(30px,5vw,46px); line-height:1.07; margin:0 0 .35em; letter-spacing:-.025em; }
+.lede { font-size:clamp(16px,1.7vw,20px); color:var(--dim); max-width:60ch; margin:0 0 34px; }
+h2 { font-size:15px; letter-spacing:.09em; text-transform:uppercase; color:var(--dim);
+     margin:44px 0 14px; font-weight:600; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; }
+a.card {
+  display:block; text-decoration:none; color:inherit;
+  background:var(--panel); border:1px solid var(--line); border-radius:12px;
+  padding:18px 20px; transition:border-color .15s, transform .15s;
+}
+a.card:hover { border-color:var(--a1); transform:translateY(-2px); }
+a.card h3 { margin:0 0 .3em; font-size:16.5px; }
+a.card p { margin:0; font-size:13.5px; color:var(--dim); line-height:1.5; }
+a.card .go { display:inline-block; margin-top:10px; font-size:12.5px; color:var(--a1); font-weight:600; }
+.card.live { border-color:var(--a4); }
+.card.live .go { color:var(--a4); }
+ul.docs { list-style:none; padding:0; margin:0; display:grid;
+          grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:2px 24px; }
+ul.docs li { padding:5px 0; border-bottom:1px solid var(--line); font-size:14px; }
+ul.docs a { color:var(--ink); text-decoration:none; }
+ul.docs a:hover { color:var(--a1); text-decoration:underline; }
+ul.docs .n { font-family:var(--mono); font-size:12px; color:var(--dim); margin-right:9px; }
+figure { margin:0 0 22px; }
+figure img { width:100%; height:auto; border:1px solid var(--line); border-radius:10px; display:block; }
+figcaption { font-size:12.5px; color:var(--dim); margin-top:8px; }
+.stats { display:flex; gap:28px; flex-wrap:wrap; margin:0 0 8px; }
+.stat b { display:block; font-size:26px; letter-spacing:-.02em; line-height:1.15; }
+.stat span { font-size:12.5px; color:var(--dim); }
+footer { border-top:1px solid var(--line); margin-top:52px; padding-top:18px;
+         font-size:13px; color:var(--dim); display:flex; gap:18px; flex-wrap:wrap; }
+footer a { color:var(--a1); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Mobile Log Triage</h1>
+<p class="lede">Getting a Flutter app's logs into a central ELK cluster — then building an agent
+that reads them every morning so nobody has to. Built at SolarEdge; written up here with the
+employer's specifics removed.</p>
+
+<div class="stats">
+  <div class="stat"><b>~640</b><span>errors/day reaching the agent</span></div>
+  <div class="stat"><b>5–6</b><span>findings out the other end</span></div>
+  <div class="stat"><b>99.75%</b><span>of shipped lines were INFO</span></div>
+  <div class="stat"><b>~$0.10</b><span>model cost per daily run</span></div>
+</div>
+
+<h2>Live</h2>
+<div class="cards">
+  <a class="card live" href="deck/">
+    <h3>The deck →</h3>
+    <p>Thirteen slides, end to end: the pipeline, the funnel, the fingerprint bug, the echo
+       chamber, and what I'd tell you before you start.</p>
+    <span class="go">Open the deck</span>
+  </a>
+  <a class="card live" href="dashboard/">
+    <h3>The dashboard →</h3>
+    <p>The supervision and spend view, rebuilt over synthetic data. One self-contained file, no
+       build step, hand-rolled SVG charts.</p>
+    <span class="go">Open the dashboard</span>
+  </a>
+</div>
+
+<h2>What it looks like</h2>
+<figure>
+  <img src="screenshots/digest-workflow.png" alt="The daily digest workflow canvas: 31 nodes across four stage bands.">
+  <figcaption>The daily digest as it actually runs. The <code>anything new?</code> node in the
+  middle is the dedup gate — one arm carries the whole investigation, the other drops to a
+  two-node all-clear.</figcaption>
+</figure>
+<figure>
+  <img src="diagrams/triage-graph.svg" alt="Diagram of the four triage stages and the funnel through them.">
+  <figcaption>The four stages, and the funnel: ~4,000 events → ~25 signatures → ~10 survivors →
+  5–6 findings → one digest a person actually reads.</figcaption>
+</figure>
+
+<h2>The write-up</h2>
+<p class="lede" style="font-size:14.5px;margin-bottom:16px">The prose lives on GitHub, where the
+markdown anchors and cross-references work properly.</p>
+<ul class="docs">
+  <li><span class="n">01</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/01-pipeline.md">Pipeline overview</a></li>
+  <li><span class="n">02</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/02-log-shipper.md">The log shipper (client)</a></li>
+  <li><span class="n">03</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/03-relay.md">The relay (server)</a></li>
+  <li><span class="n">04</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/04-triage-agent.md">The triage agent</a></li>
+  <li><span class="n">05</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/05-fingerprinting.md">Fingerprinting and dedup</a></li>
+  <li><span class="n">06</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/06-research-loop.md">The research loop</a></li>
+  <li><span class="n">07</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/07-version-exact-blame.md">Version-exact blame</a></li>
+  <li><span class="n">08</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/08-state-and-memory.md">State and memory</a></li>
+  <li><span class="n">09</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/09-delivery-and-ask.md">Delivery and Ask</a></li>
+  <li><span class="n">10</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/10-supervision.md">Supervision and spend</a></li>
+  <li><span class="n">—</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/decisions.md">Decisions</a></li>
+  <li><span class="n">—</span><a href="https://github.com/EyalShahaf/mobile-log-triage/blob/main/docs/glossary.md">Glossary</a></li>
+</ul>
+
+<h2>Also in the repo</h2>
+<div class="cards">
+  <a class="card" href="https://github.com/EyalShahaf/mobile-log-triage/tree/main/workflows">
+    <h3>Sanitized workflows</h3>
+    <p>Both n8n exports — 31 and 24 nodes, all the code nodes and the full agent prompts — with
+       every internal value replaced by a placeholder.</p>
+    <span class="go">Browse workflows</span>
+  </a>
+  <a class="card" href="https://github.com/EyalShahaf/mobile-log-triage/tree/main/examples">
+    <h3>Example data</h3>
+    <p>Synthetic, schema-faithful sample rows for all three stores. Real computed fingerprints, so
+       the joins between files actually work.</p>
+    <span class="go">Browse examples</span>
+  </a>
+  <a class="card" href="https://github.com/EyalShahaf/mobile-log-triage/tree/main/diagrams">
+    <h3>Diagrams</h3>
+    <p>Three hand-written SVGs — the pipeline, the triage graph, and how a shared memory became an
+       echo chamber. Readable in light and dark.</p>
+    <span class="go">Browse diagrams</span>
+  </a>
+</div>
+
+<footer>
+  <a href="https://github.com/EyalShahaf/mobile-log-triage">Repository</a>
+  <span>MIT (code) · CC BY 4.0 (prose)</span>
+  <span>No internal hostnames, credentials, ticket keys, production log contents, customer
+        identifiers, or colleagues' names.</span>
+</footer>
+
+</div>
+</body>
+</html>

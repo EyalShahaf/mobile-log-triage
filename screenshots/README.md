@@ -5,6 +5,8 @@
 | [`digest-workflow.png`](digest-workflow.png) | The daily digest workflow's canvas — 31 nodes across four stages |
 | [`ask-workflow.png`](ask-workflow.png) | The interactive Ask workflow — 24 nodes, most of the interesting ones defensive |
 | [`dashboard.png`](dashboard.png) | The supervision and spend view, rendered from the synthetic sample data |
+| [`service-scaffold.png`](service-scaffold.png) | The developer-portal form that scaffolded the blame service — repo, Dockerfile, CI, deploy and ingress |
+| [`social-preview.png`](social-preview.png) | The repo's share card |
 
 ## Provenance
 
@@ -21,6 +23,11 @@ Worth noting how the coordinates were found, because the first attempt was wrong
 dark-pixel column runs, find the largest inter-run gap (the word boundary), and erase from
 there. Deterministic, and it caught a second error where an earlier estimate had erased the
 *front* of a label instead of its trailing parenthetical.
+
+The scaffolding capture is cropped to the modal — the dimmed page behind it was internal — with
+the service name replaced and a second owner's chip removed. Note for anyone doing the same: a
+chip's rounded end-caps sit a few pixels outside its text run, so a rect measured from the text
+leaves two faint grey arcs behind. Measure the fill, not the glyphs.
 
 The dashboard capture is **not** a screenshot of the production page. That one carried a real
 customer site id and inverter serial in its insights panel, plus an internal classification

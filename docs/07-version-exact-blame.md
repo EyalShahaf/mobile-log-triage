@@ -152,6 +152,22 @@ only genuinely uncertain thing was whether a log literal reliably maps to a sour
 Proving that on a laptop in an afternoon retired the project's biggest unknown before any
 infrastructure conversation started.
 
+### Let the platform do the platform work
+
+The container itself was never hand-rolled. The organization had a self-service developer
+portal with a "create service" golden path, which scaffolds a repository already containing a
+Dockerfile, a CI pipeline, Kubernetes deployment values, and — behind one toggle — an ingress URL.
+
+![The service-scaffolding form: a title, a system, owners, and toggles for K8s ingress, cloud deploy, autoscaling](../screenshots/service-scaffold.png)
+
+*One form. The `Use K8S ingress` toggle is the whole deployment conversation.*
+
+So the work was: fill in the form, then add the feature. No Dockerfile written, no Helm chart
+authored, no infrastructure ticket filed. Whatever your organization's equivalent is — a
+golden path, a service template, a cookiecutter — **find it before you write a Dockerfile.**
+The interesting part of this service is fifty lines of `git` invocation; everything around it
+was somebody else's solved problem.
+
 Two simplifications in the deployed version:
 
 - **Clone on container start into ephemeral storage**, with periodic fetch — no persistent
