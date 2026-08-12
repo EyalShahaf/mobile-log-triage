@@ -10,7 +10,7 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "ApiKey REPLACE_WITH_YOUR_OWN_CREDENTIAL"
+              "value": "REPLACE_WITH_YOUR_OWN_CREDENTIAL"
             },
             {
               "name": "kbn-xsrf",

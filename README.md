@@ -47,8 +47,10 @@ genuinely worse problem than an alerting rule. A few things that fell out of bui
   4 August 2026, when the production rollout took error volume from ~2,000/day to ~500,000/day
   overnight. An aggregation with `size: 0` took a 253× increase without ever meeting that ceiling,
   because it fetches *nothing*. A **different** wall did appear — the aggregation began exceeding
-  Kibana's 120s query timeout — and the remedy was a sampler in front of it rather than a rewrite.
-  Both halves of that are in [05-fingerprinting.md](docs/05-fingerprinting.md#the-ramp-came).
+  Kibana's 120s query timeout — and the remedy was an adaptive sampler in front of it rather than a
+  rewrite. Worth reading for the second half: the cost of sampling landed on `cardinality`, not on
+  the counts I expected, which means it taxes the *ranking*.
+  [05-fingerprinting.md](docs/05-fingerprinting.md#the-ramp-came).
 - **Hashing the clusterer's own output is a trap.** Text categorization isn't token-stable
   between runs, so a raw-string fingerprint drifts and yesterday's known issue comes back as
   new. Normalizing before hashing was the fix, and finding out took a re-reported bug in
@@ -122,8 +124,8 @@ The row worth dwelling on is the ramp. The design was built for a volume step th
 happened yet; it happened on 4 August, and the two decisions made *because* of it — clustering in
 the search engine and bounding the model call by findings rather than by events — are why absorbing
 it cost **one extra node** rather than a rewrite. It did cost that node: a query-time ceiling
-appeared behind the document ceiling, and a sampler now runs in front of the clustering. Both the
-win and its asterisk are in
+appeared behind the document ceiling, and an adaptive sampler now runs in front of the clustering.
+Both the win and its asterisk are in
 [05-fingerprinting.md](docs/05-fingerprinting.md#but-a-different-ceiling-did-bite).
 
 > Figures above are log-store measurements taken on 12 Aug 2026. The findings-per-run and

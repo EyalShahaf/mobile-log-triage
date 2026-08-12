@@ -152,11 +152,15 @@ query. Validated at 25 clusters on pre-rollout data — and then tested for real
 document ceiling never came into play and the aggregation returned 361 signatures instead of 25;
 the fetch-and-group alternative would have spent that week confidently describing the first 10,000
 documents of half a million. **But a second wall did appear**: past ~515k documents the
-aggregation exceeded Kibana's 120s socket timeout, so a cheap count plus a computed sampling
-probability now sits in front of it (~100k documents per run, counts scaled by `1/p`). One node,
-not a rewrite — which is the actual measure of how much the original decision bought. Cost:
-per-signature counts are estimates, and rare signatures can miss the sample entirely.
-See [05](05-fingerprinting.md#but-a-different-ceiling-did-bite).
+aggregation exceeded Kibana's 120s socket timeout — a hard ceiling, reproducible at 120.3s with
+plain `curl`, and `categorize_text` was 100% of the cost at 49.8s on its own. Fix: a cheap count
+plus an adaptive `p = min(0.5, 100000/count)` so the categorization always processes ~100k
+documents. Flat by measurement (537k→16s, 2.79M→9.4s) where it had been linear. One node, not a
+rewrite — which is the actual measure of how much the original decision bought. **The cost is not
+where I first assumed**: the engine scales bucket `doc_count` back up within 2.3% and the total
+stays exact, but `cardinality` is not scaled, so blast radius reads ~1.6× low and non-uniformly —
+and it carries a ×10 weight in the ranking. See
+[05](05-fingerprinting.md#what-sampling-costs-precisely).
 
 **A4 · Preserve dimensions; clustering normalizes the message, not the record.**
 Installers, devices, sessions, versions, and platforms ride alongside each signature and every raw

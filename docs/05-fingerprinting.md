@@ -82,33 +82,71 @@ avoid, and it would have been extremely hard to notice from the output.
 Being honest about this, because the tidy version of the story is wrong: the stage **did** need a
 change. Not for the reason it was designed against.
 
-At ~515,000 documents the categorization aggregation started running past **Kibana's 120-second
-socket timeout**. The result-set ceiling was never the problem — `size: 0` had already removed it.
-The problem was *query time*, which nobody had modelled.
+The scan node started dying at *exactly* 120 seconds — two runs at 120101 ms and 120030 ms. That
+flatness is the tell: a hard ceiling, not a flaky socket. It reproduced outside the workflow with
+plain `curl`, failing at 120.3 s with *"Remote end closed connection without response"*. It was
+**Kibana's `server.socketTimeout`**, default 120000 ms. Retrying could never have fixed it.
+
+The result-set ceiling was never the problem — `size: 0` had already removed it. The problem was
+*query time*, which nobody had modelled. Measuring the variants placed the cost precisely: the
+filters alone **0.3 s**, all seven blast-radius sub-aggs **0.5 s**, `categorize_text` on its own
+**49.8 s**. It was 100% the categorization, growing linearly with matched documents. And Kibana
+adds a consistent ~2.6× over the engine's own reported time, so the usable budget was **~46 s, not
+120 s**.
+
+The runtime history reads like a fuse burning down: **1.0–4.6 s** before the ramp, **11–26 s** in
+the days after, **119.4 s** on 8 August — clearing the cutoff by six tenths of a second — and then
+over.
 
 The fix is one extra hop in front of the clustering:
 
 ```
 ELK · 24h ERROR count (cheap)  →  compute sample p  →  ELK · cluster (24h ERRORs)
+        ~0.3s, no aggs           p = min(0.5, 100000/count)      random_sampler at p
 ```
 
-A cheap count first, then a sampling probability chosen so the aggregation always processes on the
-order of 100k documents regardless of the day's volume. One node and a few lines of arithmetic —
-and it only works at all because this stage is looking for *patterns*: a sample large enough to
-contain every signature that matters, with per-signature counts scaled back up by `1/p`.
+A cheap count first, then a probability sized so the categorization always chews **~100k
+documents** whatever the window holds. Flat by measurement where the old query was linear:
+537k→**16 s**, 1.17M→**23 s**, 2.79M→**9.4 s**.
+
+Two alternatives were measured and rejected, which is the part worth stealing. A plain `sampler`
+aggregation is fast but **does not scale `doc_count`** — 7,514 reported against 76,817 actual —
+which would have corrupted every volume number in the digest. A *fixed* probability buys a constant
+factor and still grows with volume, so it just moves the next outage out about 5×. Only making `p`
+adaptive makes the cost flat.
 
 Note what the difference in remedy cost tells you. The engine-side design needed a sampler bolted
 in front. The fetch-and-group design would have needed **replacing**, mid-incident, during the
 busiest week the platform had seen. Same symptom class, two orders of magnitude apart in blast
 radius.
 
-**Two consequences worth recording**, both of which make the
-[long tail](#ranking) worse rather than better:
+### What sampling costs, precisely
 
-- Per-signature counts are now **estimates**. Anything comparing them across the sampling change
-  is comparing different measurements.
-- A signature with a handful of events in half a million **may not appear in the sample at all**.
-  Rare-but-real signatures are now probabilistically invisible, not merely unranked.
+Sampling is not free, and the bill lands somewhere non-obvious. My first guess was that
+per-signature counts would need scaling by `1/p`. That was wrong, and the measurements say why:
+
+| Quantity | Under sampling |
+|---|---|
+| 24h total (`hits.total`) | **Exact** — the sampler only wraps the aggregation |
+| Bucket `doc_count` | **Scaled back up by the engine**, within **2.3%** of exact |
+| `cardinality` sub-aggs | **Not scaled at all** |
+
+That last row is the real cost. Blast radius — installers, devices, sessions — is a `cardinality`
+aggregation, so it reads about **1.6× low, and non-uniformly**: ÷1.4 to ÷3.5 depending on the
+signature. Since blast radius carries a ×10 weight in the ranking score, sampling quietly tilts
+the ranking **toward concentrated signatures** and away from diffuse ones. The exact remedy, if it
+starts to matter, is a second pass — take the surviving category keys and run a `filters`
+aggregation with cardinality sub-aggs over the full window, measured at ~0.5 s.
+
+The sample size was chosen on **fidelity, not the clock** — query time is nearly flat from 10k to
+200k documents at this volume, so there was no reason to go small. Against an exact baseline: 10k
+gave 68% top-25 recall with installers off by 6.5×; 50k gave 76% and 2.5×; **100k gave 84% and
+1.6×**. Better on every axis for about five more seconds.
+
+Which leaves the honest caveat: at 84% recall, **roughly one signature in six drops out of the
+top-25 between runs**. Combined with the fingerprint churn from
+[hashing the clusterer's output](#the-fingerprint-normalize-then-hash), a shifted key can surface
+as a spurious `new` — so the two problems compound rather than sitting side by side.
 
 Three things generalize:
 
@@ -221,8 +259,10 @@ The ranking got substantially more load-bearing after the ramp, and this is the 
 that post-ramp reality strains rather than validates. With 361 signatures a day, the top 10 cover
 67% of events and the top 50 cover 94% — so a long tail of low-volume signatures now never gets
 looked at unless it surges into the top ten. Sampling
-([above](#but-a-different-ceiling-did-bite)) sharpens that: a rare signature may not reach the
-ranking at all, because it may not be in the sample. At 25 signatures a day, "top 10" was most of the
+([above](#what-sampling-costs-precisely)) sharpens it twice over: about one signature in six drops
+out of the top-25 between runs, and because `cardinality` is not scaled, the blast-radius term that
+carries a ×10 weight in this score now under-reports diffuse signatures more than concentrated
+ones. The ranking is being asked to do more work on slightly worse inputs. At 25 signatures a day, "top 10" was most of the
 picture; at 361 it is a genuine sampling decision. Raising N is the wrong reflex (it costs
 proportionally and lengthens a digest nobody would finish); the better answer is probably a
 low-priority sweep on a longer cadence, so the tail is seen weekly rather than never.
