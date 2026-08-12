@@ -1,0 +1,72 @@
+[
+  {
+    "id": 11,
+    "fingerprint": "c0f56f36",
+    "jira_key": "",
+    "title": "Null check on a null value in the offline cache read path",
+    "root_cause": "readCached() returns null when the cache file is absent, but the caller uses the null-check operator instead of a null-aware default. Reachable on any first launch after a cache clear.",
+    "culprit": "lib/data/cache/local_cache_service.dart:284 \u00b7 d8382396 \u00b7 (author) \u00b7 2025-04-18",
+    "resolution": "Replace the null-check operator with a null-aware default and return an empty result for a cache miss.",
+    "confidence": "Likely",
+    "source": "digest",
+    "author": "",
+    "evidence": "[{\"signal\": \"history\", \"observation\": \"612 events over 30d, present in 3.4.0 as well as 3.4.1\", \"source\": \"log query: 30d, normalized pattern\"}, {\"signal\": \"blame-date\", \"observation\": \"Blamed commit is dated 2025-04-18 \\u2014 14 months before first_seen\", \"source\": \"blame service, ref 3.4.1_1_R\"}, {\"signal\": \"tracker\", \"observation\": \"No open or closed issue matches this pattern\", \"source\": \"issue search: own keywords\"}]",
+    "created_at": "2026-06-24T04:12:08.441Z"
+  },
+  {
+    "id": 12,
+    "fingerprint": "b7c00e3a",
+    "jira_key": "ABC-141",
+    "title": "Events added to a closed stream controller after screen disposal",
+    "root_cause": "The detail screen's controller is closed in dispose(), but an in-flight request completes afterwards and pushes to the closed sink. Surfaces when the user navigates away during a slow request.",
+    "culprit": "lib/ui/detail/detail_controller.dart:117 \u00b7 4b1e77c2 \u00b7 (author) \u00b7 2026-06-17",
+    "resolution": "Guard the sink with isClosed, and cancel the in-flight request in dispose().",
+    "confidence": "Confirmed",
+    "source": "digest",
+    "author": "",
+    "evidence": "[{\"signal\": \"trend\", \"observation\": \"96 events / 24h vs a 23/run baseline \\u2014 4.1x\", \"source\": \"dedup store: runs_seen=4, last_count history\"}, {\"signal\": \"version\", \"observation\": \"3.4.1 only; zero occurrences in 3.4.0 over 30d\", \"source\": \"log query: terms on app_version, 30d\"}, {\"signal\": \"blame-date\", \"observation\": \"Blamed commit dated 2026-06-17 \\u2014 two days before first_seen\", \"source\": \"blame service, ref 3.4.1_1_R\"}, {\"signal\": \"tracker\", \"observation\": \"ABC-141 open, verified this run to describe this exact symptom\", \"source\": \"issue search: ABC-141 fetched and read\"}]",
+    "created_at": "2026-06-24T04:12:09.106Z"
+  },
+  {
+    "id": 13,
+    "fingerprint": "ac3205fb",
+    "jira_key": "",
+    "title": "Host lookup failures are environmental, not a code defect",
+    "root_cause": "DNS resolution failures spread across 63 installers and 187 devices with no version or platform concentration \u2014 consistent with intermittent field connectivity, not a client bug.",
+    "culprit": "",
+    "resolution": "No code action. Suppressed in the dedup store so it stops reaching the digest. Revisit only if the rate becomes concentrated on one version or platform.",
+    "confidence": "Confirmed",
+    "source": "digest",
+    "author": "",
+    "evidence": "[{\"signal\": \"blast-radius\", \"observation\": \"63 distinct installers / 187 devices \\u2014 no concentration\", \"source\": \"nested cardinality aggregation\"}, {\"signal\": \"version\", \"observation\": \"Present in every shipped version over 30d at a similar rate\", \"source\": \"log query: terms on app_version, 30d\"}]",
+    "created_at": "2026-06-19T04:11:52.663Z"
+  },
+  {
+    "id": 14,
+    "fingerprint": "a3c585c7",
+    "jira_key": "ABC-118",
+    "title": "Retry wrapper reports a null status and a zero retry count",
+    "root_cause": "The error message interpolates response.statusCode without a null guard, and the retry counter is read before the retry loop increments it. So the log states neither the real status nor the real attempt count \u2014 the message itself is the defect, separate from whatever is failing underneath.",
+    "culprit": "lib/data/net/retry_interceptor.dart:96 \u00b7 7f0a15dd \u00b7 (author) \u00b7 2026-03-02",
+    "resolution": "Log the real status code and headers, and read the retry counter after the loop. Then re-triage \u2014 the underlying failure is currently unobservable.",
+    "confidence": "Likely",
+    "source": "ask",
+    "author": "(engineer)",
+    "evidence": "[{\"signal\": \"code\", \"observation\": \"Interpolated status is nullable at the call site; counter read precedes increment\", \"source\": \"blame service match, in_log_string=true\"}, {\"signal\": \"history\", \"observation\": \"174 events / 30d across both platforms, steady\", \"source\": \"log query: 30d histogram\"}]",
+    "created_at": "2026-06-25T13:41:20.882Z"
+  },
+  {
+    "id": 15,
+    "fingerprint": "9d7cc7b8",
+    "jira_key": "",
+    "title": "Remote configuration fetch timeouts \u2014 insufficient signal",
+    "root_cause": "",
+    "culprit": "",
+    "resolution": "Needs investigation. Only 37 events across 7 installers over 2 days, with no version concentration and no blamable literal. Next: check whether these coincide in-session with the host-lookup signature \u2014 if they do, it is connectivity rather than the config path.",
+    "confidence": "Needs-investigation",
+    "source": "digest",
+    "author": "",
+    "evidence": "[{\"signal\": \"gap\", \"observation\": \"No log history beyond 2 days; blame returned confidence=none\", \"source\": \"record_gap\"}]",
+    "created_at": "2026-06-24T04:12:09.744Z"
+  }
+]

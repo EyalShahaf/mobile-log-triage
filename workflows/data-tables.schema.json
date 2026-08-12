@@ -1,0 +1,53 @@
+{
+  "note": "The three durable stores the workflows share. Recreate before importing the workflows, then repoint each Data Table node at the new table ids. Column order matters for display only. See docs/08-state-and-memory.md for why these are three tables and not one.",
+  "tables": {
+    "triage_signatures": {
+      "purpose": "Dedup / seen-state. Answers 'have we seen this pattern before?'. The digest writes it; both workflows read it. Must stay token-stable — the new-vs-seen arithmetic depends on it.",
+      "columns": [
+        { "name": "fingerprint",  "type": "string",  "desc": "djb2 hex of the NORMALIZED pattern (lowercase, split on whitespace, sorted-unique tokens, joined). The key." },
+        { "name": "pattern",      "type": "string",  "desc": "Raw clusterer pattern, kept for display only — never hashed." },
+        { "name": "first_seen",   "type": "string",  "desc": "ISO timestamp first observed. Must be carried forward on update." },
+        { "name": "last_seen",    "type": "string",  "desc": "ISO timestamp last observed." },
+        { "name": "last_count",   "type": "number",  "desc": "Event count in the run that last saw it." },
+        { "name": "runs_seen",    "type": "number",  "desc": "How many runs have seen it — the surge baseline." },
+        { "name": "status",       "type": "string",  "desc": "new | surging | seen" },
+        { "name": "jira_key",     "type": "string",  "desc": "Comma-separated issue keys linked to this signature. Treated by the agent as a CLAIM TO VERIFY, not a fact — see the echo chamber in docs/08." },
+        { "name": "suppressed",   "type": "boolean", "desc": "Manual mute: never re-report. Must be carried forward on update." },
+        { "name": "last_finding", "type": "string",  "desc": "Short note from the run that last touched the row." }
+      ]
+    },
+    "triage_insights": {
+      "purpose": "The shared case-file. Answers 'what do we actually know about it?'. Both workflows read and write. Append + read-latest-per-fingerprint — NOT upsert, so history is kept and empty-key collisions are impossible.",
+      "columns": [
+        { "name": "fingerprint", "type": "string", "desc": "Same normalized djb2 hash as triage_signatures — normalize on write or the join silently returns nothing." },
+        { "name": "jira_key",    "type": "string", "desc": "Issue keys verified this run. Do not copy through from the catalog unverified." },
+        { "name": "title",       "type": "string", "desc": "Human-readable finding title." },
+        { "name": "root_cause",  "type": "string", "desc": "The conclusion." },
+        { "name": "culprit",     "type": "string", "desc": "file:line · commit · author, when blame succeeded." },
+        { "name": "resolution",  "type": "string", "desc": "Suggested fix or research direction." },
+        { "name": "confidence",  "type": "string", "desc": "Confirmed | Likely | Hypothesis | Needs-investigation" },
+        { "name": "source",      "type": "string", "desc": "digest | ask — which workflow concluded this. Load-bearing for provenance: an insight derived from the catalog is not an independent signal." },
+        { "name": "author",      "type": "string", "desc": "Who asked, for interactive answers." },
+        { "name": "evidence",    "type": "string", "desc": "Serialized evidence array; each item keeps query / raw excerpt / interpretation separate." },
+        { "name": "created_at",  "type": "string", "desc": "ISO timestamp." }
+      ]
+    },
+    "triage_runs": {
+      "purpose": "The run ledger — one row per execution, appended by both workflows. Holds the business context the platform's own execution record lacks. Joined on exec_id with the executions API by the supervision backend, which owns all token and cost arithmetic (docs/10).",
+      "columns": [
+        { "name": "workflow",       "type": "string", "desc": "Which workflow ran." },
+        { "name": "exec_id",        "type": "string", "desc": "Platform execution id — the join key." },
+        { "name": "trigger",        "type": "string", "desc": "KIND: digest | ask | ask-reply. NOT auto-vs-manual — derive that from the execution's own mode field, which is authoritative." },
+        { "name": "fired_by",       "type": "string", "desc": "Who triggered an interactive run." },
+        { "name": "status",         "type": "string", "desc": "digest | all-clear | success | error | canceled" },
+        { "name": "input_tokens",   "type": "number", "desc": "DEPRECATED — always 0. The agent node hides usage from downstream nodes; the backend reads it from the executions API instead." },
+        { "name": "output_tokens",  "type": "number", "desc": "DEPRECATED — see input_tokens." },
+        { "name": "cost_usd",       "type": "number", "desc": "DEPRECATED — the backend computes cost so the rate lives in exactly one place." },
+        { "name": "new_count",      "type": "number", "desc": "Signatures classified new this run." },
+        { "name": "surging_count",  "type": "number", "desc": "Signatures classified surging this run." },
+        { "name": "note",           "type": "string", "desc": "Free-text run note." },
+        { "name": "created_at",     "type": "string", "desc": "ISO timestamp." }
+      ]
+    }
+  }
+}

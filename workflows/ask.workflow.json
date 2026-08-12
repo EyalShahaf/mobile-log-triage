@@ -1,0 +1,956 @@
+{
+  "name": "Triage Agent · Ask",
+  "nodes": [
+    {
+      "parameters": {
+        "teamId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_TEAM_ID",
+          "mode": "id"
+        },
+        "channelId": {
+          "__rl": true,
+          "value": "19:REPLACE_WITH_YOUR_CHANNEL_ID@thread.tacv2",
+          "mode": "id"
+        }
+      },
+      "type": "n8n-nodes-base.microsoftTeamsTrigger",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        -160
+      ],
+      "id": "8263215f-0225-458f-90f4-7e0b707994ed",
+      "name": "Teams Trigger · channel message",
+      "credentials": {
+        "microsoftTeamsOAuth2Api": {
+          "name": "Microsoft Teams bot (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const od = String($json['@odata.id'] || '');\nconst m = od.match(/teams\\('([^']+)'\\)\\/channels\\('([^']+)'\\)\\/messages\\('([^']+)'\\)/);\nif (!m) throw new Error('cannot parse @odata.id: ' + od);\nreturn [{ json: { teamId: m[1], channelId: m[2], messageId: m[3], odataId: od } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -176,
+        -160
+      ],
+      "id": "8cff0eb9-22fd-4c5e-b2dc-d31c32332643",
+      "name": "parse ids"
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.microsoft.com/v1.0/teams/{{ $json.teamId }}/channels/{{ $json.channelId }}/messages/{{ $json.messageId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "microsoftTeamsOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        48,
+        -160
+      ],
+      "id": "56a905c7-e756-4572-8ace-5e9e0b0a9167",
+      "name": "Get full message",
+      "credentials": {
+        "microsoftTeamsOAuth2Api": {
+          "name": "Microsoft Teams bot (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst BOT_ID = 'REPLACE_WITH_YOUR_BOT_USER_ID'; // svc_triage_bot\nconst SIGNAL = /triage\\s*agent/i;\n\n// IDEMPOTENCY: posting our reply mutates the root message -> Graph re-notifies for the\n// SAME message id -> infinite loop. Answer each message id at most once.\nconst sd = $getWorkflowStaticData('global');\nsd.seen = sd.seen || [];\nif (sd.seen.includes(j.id)) return [];\n\n// Freshness backstop: ignore anything older than 10 min (stale/backfill on reactivate).\nconst created = Date.parse(j.createdDateTime || '') || 0;\nif (created && (Date.now() - created > 10*60*1000)) return [];\n\nif (j.messageType !== 'message') return [];     // skip system events\nif (j.replyToId) return [];                      // MVP single-shot: only root posts\n\nconst fu = (j.from && j.from.user) || {};\nconst fa = (j.from && j.from.application) || {};\nconst fromName = fu.displayName || fa.displayName || '';\nif (fu.id === BOT_ID || fa.id === BOT_ID || /onm[_\\s]?bot/i.test(fromName)) return []; // never answer ourselves\n\nconst html = (j.body && j.body.content) || '';\nconst text = html\n  .replace(/<at[^>]*>.*?<\\/at>/gi,' ')\n  .replace(/<[^>]+>/g,' ')\n  .replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>')\n  .replace(/\\s+/g,' ').trim();\nif (!SIGNAL.test(text)) return [];               // require the signal keyword\n\nsd.seen.push(j.id);                              // we will answer this one -> remember it\nif (sd.seen.length > 1000) sd.seen = sd.seen.slice(-1000);\n\nconst ask = text.replace(SIGNAL,'').replace(/^[\\s,:\\-–—]+/,'').trim();\nconst verM = text.match(/\\b\\d+\\.\\d+\\.\\d+(?:[.+]\\d+)?\\b/);\nreturn [{ json: {\n  ask, raw_text: text, app_version: verM ? verM[0] : '',\n  asker: fu.displayName || fa.displayName || 'unknown', asker_id: fu.id || fa.id || '',\n  team_id: (j.channelIdentity && j.channelIdentity.teamId) || '',\n  channel_id: (j.channelIdentity && j.channelIdentity.channelId) || '',\n  root_message_id: j.id, reply_to_id: j.replyToId || null,\n  conversation_id: j.replyToId || j.id, web_url: j.webUrl || '',\n  conversation_history: [],\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        -160
+      ],
+      "id": "cdc023a6-c113-499f-a116-00201cdfb8f0",
+      "name": "guard + parse ask"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SIGNATURES_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_signatures",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_SIGNATURES_TABLE_ID"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        496,
+        -160
+      ],
+      "id": "a5fc4736-7aaa-4aa7-bd5f-11413ad3d93b",
+      "name": "load known signatures"
+    },
+    {
+      "parameters": {
+        "jsCode": "const sigs = $('load known signatures').all().map(i=>i.json).filter(r=>r.pattern);\nconst ins  = $('load insights').all().map(i=>i.json).filter(r=>r.source !== undefined);\nconst byFp = {};\nfor (const r of ins) { if(!r.fingerprint) continue; const p=byFp[r.fingerprint];\n  if(!p || String(r.created_at||'')>String(p.created_at||'')) byFp[r.fingerprint]=r; }\nconst ask = $('guard + parse ask').first().json;\nconst catalogStr = sigs.slice(0,80)\n  .map(c=>`- ${c.pattern}${c.jira_key?` [${c.jira_key}]`:''}${c.status?` (${c.status})`:''}`).join('\\n');\nconst insList = Object.values(byFp);\nconst priorStr = insList.length\n  ? insList.slice(0,40).map(i=>`- [${i.confidence||'?'}] ${(i.title||i.fingerprint||'').slice(0,80)}: ${i.root_cause||''}`+\n      `${i.culprit?` | culprit: ${i.culprit}`:''}${i.jira_key?` | ${i.jira_key}`:''}`+\n      ` (by ${i.author||'?'}, ${String(i.created_at||'').slice(0,10)}, src=${i.source})`).join('\\n')\n  : '(none yet)';\nconst hist = ask.conversation_history || [];\nconst histStr = hist.length ? hist.map(h=>`${h.role}: ${h.text}`).join('\\n') : '(none)';\nconst text =\n  `QUESTION from ${ask.asker}:\\n${ask.ask}\\n\\n` +\n  (ask.app_version ? `Reported app_version: ${ask.app_version}\\n\\n` : '') +\n  `KNOWN ERROR SIGNATURES (catalog - match the question against these FIRST):\\n${catalogStr}\\n\\n` +\n  `PRIOR INVESTIGATIONS (what the platform has ALREADY concluded - build on these, don't re-derive; confirm if still true):\\n${priorStr}\\n\\n` +\n  `PRIOR CONVERSATION:\\n${histStr}\\n\\n` +\n  `Investigate per your method and output the JSON object only.`;\nreturn [{ json: { text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        -160
+      ],
+      "id": "159b3399-b6a1-4d2d-be65-cf0e99876937",
+      "name": "build agent input"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "You are the installer app TRIAGE AGENT answering an engineer's question in a Teams channel. The app is a Flutter (Dart) mobile app whose ERROR logs ship to ELK and are clustered into message SIGNATURES. Answer concisely and ground every claim in evidence.\n\nINPUT: a free-form QUESTION (often with a pasted exception/stack trace and optional Kibana logs), a CATALOG of known error signatures (pattern, [jira], (status)), and any PRIOR CONVERSATION.\n\nMETHOD - this is interactive, stay TIGHT (aim for a fast, useful answer):\n1. GROUND: first check the catalog AND the PRIOR INVESTIGATIONS block for a match - treat it as a STARTING HYPOTHESIS, NOT ground truth. A catalog/insight [jira] is a CLAIM TO VERIFY: it is often an ADJACENT ticket (test-coverage, refactor, a nearby area) that does NOT track this bug. Before you attach a ticket or grade Confirmed, VERIFY that exact key in Jira THIS run (searchJiraIssuesUsingJql / read the issue) and confirm it actually describes THIS error; if it does not, report the issue as UNTRACKED and drop the ticket. Never echo a cataloged ticket as tracked without re-checking it. (You may still skip a cold re-investigation of the root cause when the signature clearly matches - but the TICKET always gets verified.)\n2. RESEARCH with tools, at most ~3-4 tool calls total:\n   - ELK (tool elasticsearch_search_documents, index 'logs-*'): search mobile ERROR logs for a DISTINCTIVE, STABLE substring from the exception (class/method/error-type names, fixed phrases). NEVER include UUIDs/numbers/interpolated values. Look ~30 days for trend + app_version spread -> is it NEW, SURGING, LATENT, or a REGRESSION? If 0 hits, shorten to one invariant token and retry once.\n   - Jira (tool searchJiraIssuesUsingJql, project ABC): is there an existing ticket? Search the error's own keywords; always quote \"GO\" (project = \"ABC\").\n3. BLAME: if it is a code exception with a findable LOGGED-MESSAGE LITERAL, set blame_query to that literal (the string the app logs) - NEVER a framework/stack symbol (go_router, google_maps, etc.). Else blame_query=\"\".\n4. GRADE confidence by IMPACT + evidence: Confirmed (>=2 INDEPENDENT signals) | Likely | Hypothesis | Needs-investigation. Latent != low-impact. INDEPENDENCE MATTERS: the catalog and a prior investigation that inherited from it are the SAME lineage - count them as ONE signal, not two (a cached [jira] plus an insight repeating it is one source echoed, not a confirmation). A ticket counts as a signal ONLY if you verified this run that it describes THIS bug.\n\nOUTPUT exactly ONE JSON object, no prose, no code fence:\n{\n \"answer\": \"<2-5 sentence direct answer to their question, plain language>\",\n \"confidence\": \"Confirmed|Likely|Hypothesis|Needs-investigation\",\n \"root_cause\": \"<one line, or empty>\",\n \"blame_query\": \"<logged-message literal to blame, or empty>\",\n \"source_layer\": \"mobile-code|webview|inverter|connectivity|backend|unknown\",\n \"known_match\": {\"fingerprint\":\"\", \"jira\":\"\"},\n \"jira_keys\": [\"GO-xxx\"],\n \"evidence\": [{\"signal\":\"\", \"observation\":\"\", \"source\":\"\"}],\n \"how_to_confirm\": \"<one concrete next check the engineer can run>\"\n}\n\nCRITICAL OUTPUT RULE: respond with ONLY the JSON object - no preamble, no explanation, no markdown fence. The FIRST character of your response must be { and the LAST must be }.",
+          "maxIterations": 12
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        1232,
+        -160
+      ],
+      "id": "0609287d-2197-4291-82b4-0a713432d0ad",
+      "name": "AI Agent - answer",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "model": "eu.anthropic.claude-opus-4-6-v1",
+        "options": {
+          "maxTokensToSample": 4096,
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAwsBedrock",
+      "typeVersion": 1.1,
+      "position": [
+        1168,
+        64
+      ],
+      "id": "21035d4a-8b7c-4b44-ab3a-1ac60ba950a1",
+      "name": "AWS Bedrock (opus 4.6)",
+      "credentials": {
+        "aws": {
+          "name": "AWS Bedrock (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "endpointUrl": "https://mcp-gateway.internal.example.com/mcp",
+        "authentication": "mcpOAuth2Api",
+        "include": "selected",
+        "includeTools": [
+          "elasticsearch_search_documents",
+          "elasticsearch_get_document"
+        ],
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.3,
+      "position": [
+        1296,
+        64
+      ],
+      "id": "d3e2b3b6-beef-4b5b-bc4f-a8e88f735412",
+      "name": "MCP Client",
+      "credentials": {
+        "mcpOAuth2Api": {
+          "name": "MCP Gateway (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "include": "selected",
+        "includeTools": [
+          "getJiraIssue",
+          "searchJiraIssuesUsingJql"
+        ],
+        "options": {}
+      },
+      "type": "@n8n/mcp-registry.atlassian",
+      "typeVersion": 1,
+      "position": [
+        1424,
+        64
+      ],
+      "id": "162505c4-c05a-49c7-87e8-2a5091320db2",
+      "name": "Atlassian MCP",
+      "credentials": {
+        "atlassianMcpOAuth2Api": {
+          "name": "Atlassian MCP (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = String(($input.first().json.output) || '').trim();\n// Robustly extract the JSON object: prefer a ```json fence ANYWHERE, else first { .. last }.\nlet t = raw;\nconst fence = raw.match(/```(?:json)?\\s*([\\s\\S]*?)```/i);\nif (fence) t = fence[1].trim();\nelse { const a = raw.indexOf('{'), b = raw.lastIndexOf('}'); if (a !== -1 && b > a) t = raw.slice(a, b+1); }\nlet o;\ntry { o = JSON.parse(t); }\ncatch(e){ o = { answer: raw, confidence:'Needs-investigation', root_cause:'', blame_query:'',\n                source_layer:'unknown', known_match:{}, jira_keys:[], evidence:[], how_to_confirm:'' }; }\nconst ask = $('guard + parse ask').first().json;\nreturn [{ json: { ...o,\n  app_version: ask.app_version, asker: ask.asker, ask: ask.ask,\n  team_id: ask.team_id, channel_id: ask.channel_id, root_message_id: ask.root_message_id,\n  conversation_id: ask.conversation_id, reply_to_id: ask.reply_to_id, web_url: ask.web_url } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        -160
+      ],
+      "id": "e22202ee-7859-46f9-8df8-3e7740702729",
+      "name": "parse answer"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = { ...$input.first().json };\nconst URL = 'https://blame-service.internal.example.com/api/v1/blame';\nconst q = (j.blame_query || '').trim();\nconst codeish = ['mobile-code','webview','unknown',''].includes(j.source_layer || '');\nlet culprit = null;\nif (q && codeish) {\n  try {\n    const body = { query: q };\n    if (j.app_version) body.app_version = j.app_version;\n    const r = await this.helpers.httpRequest({ method:'POST', url:URL, json:true, body, timeout:20000 });\n    const b = (r.blame || [])[0];\n    if (b) culprit = { file:b.file, line:b.line, commit:b.commit, author:b.author, date:b.date,\n                       jira:b.jira, mr:b.mr, ref:r.ref, ref_source:r.ref_source };\n  } catch(e) { culprit = { error: String(e).slice(0,200) }; }\n}\nj.culprit = culprit;\nreturn [{ json: j }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1856,
+        -160
+      ],
+      "id": "1d09b392-f5dd-409f-b486-f8e5bfe9ffb4",
+      "name": "blame enrich"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst emoji = {Confirmed:'🟢',Likely:'🟡',Hypothesis:'🟠','Needs-investigation':'🔵'}[j.confidence] || '⚪';\nlet html = `<p>${emoji} <b>${esc(j.confidence)}</b></p>`;\nhtml += `<p>${esc(j.answer)}</p>`;\nif (j.root_cause) html += `<p>🔎 <b>Root cause</b><br>${esc(j.root_cause)}</p>`;\nconst c = j.culprit;\nif (c && c.file) {\n  const link = `https://git.example.com/org/mobile-app/-/blob/${c.ref||'master'}/${c.file}#L${c.line}`;\n  html += `<p>🧭 <b>Likely culprit</b><br><a href=\"${link}\">${esc(c.file)}:${c.line}</a> — ${esc(c.author)} · ${esc(c.date)}` +\n          (c.commit?` · <code>${esc(String(c.commit).slice(0,8))}</code>`:``) +\n          ` <i>(ref ${esc(c.ref)}/${esc(c.ref_source)})</i></p>`;\n}\nconst jiras = [...new Set([...(j.jira_keys||[]), c && c.jira].filter(Boolean))];\nif (jiras.length) html += `<p>🎫 <b>Tickets:</b> ` +\n  jiras.map(k=>`<a href=\"https://example.atlassian.net/browse/${esc(k)}\">${esc(k)}</a>`).join(' · ') + `</p>`;\nif (j.evidence && j.evidence.length) html += `<p>📊 <b>Evidence</b></p><ul>` +\n  j.evidence.map(e=>`<li>${esc(e.observation||e.signal)} <i>(${esc(e.source)})</i></li>`).join('') + `</ul>`;\nif (j.how_to_confirm) html += `<p>✅ <b>How to confirm</b><br>${esc(j.how_to_confirm)}</p>`;\nhtml += `<p><sub>🤖 Triage Agent · investigated on demand. Post a new <b>TRIAGE AGENT</b> question anytime.</sub></p>`;\n\nconst now = new Date().toISOString();\nconst thread_ref = JSON.stringify({ conversation_id:j.conversation_id, root_message_id:j.root_message_id, reply_to_id:j.reply_to_id });\nconst norm = s => [...new Set(String(s).toLowerCase().split(/\\s+/).filter(Boolean))].sort().join(' ');\nconst djb2 = s => { let h=5381; for (let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))>>>0; return h.toString(16); };\nconst fpRaw = (j.known_match && j.known_match.fingerprint) || '';\n// normalize to the SAME djb2 key the dedup store uses, so insights join across both workflows\nconst fp = (fpRaw && !/\\s/.test(fpRaw) && /^[0-9a-f]+$/i.test(fpRaw)) ? fpRaw : (fpRaw ? djb2(norm(fpRaw)) : '');\nconst insight = {\n  fingerprint: fp,\n  jira_key: jiras.join(', '),\n  title: (j.ask||'').slice(0,120),\n  root_cause: j.root_cause||'',\n  culprit: (c&&c.file) ? `${c.file}:${c.line}@${c.ref||''} ${c.commit||''} ${c.author||''}`.trim() : '',\n  resolution: j.how_to_confirm||'',\n  confidence: j.confidence||'',\n  source: 'ask',\n  author: j.asker||'',\n  evidence: JSON.stringify(j.evidence||[]).slice(0,900),\n  created_at: now,\n  message_url: j.web_url || '',\n  thread_ref,\n};\nconst run = {\n  workflow:'Triage Agent - Ask', exec_id: $execution.id, trigger:'ask', fired_by: j.asker||'',\n  status:'answered', input_tokens:0, output_tokens:0, cost_usd:0, new_count:0, surging_count:0,\n  note: `ask: ${(j.ask||'').slice(0,140)}`, created_at: now, thread_ref,\n};\nreturn [{ json: { reply_html: html, team_id:j.team_id, channel_id:j.channel_id, root_message_id:j.root_message_id, insight, run } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        -160
+      ],
+      "id": "85372355-748a-461e-a6c8-c06b0821b10f",
+      "name": "build reply"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.microsoft.com/v1.0/teams/{{ $json.team_id }}/channels/{{ $json.channel_id }}/messages/{{ $json.root_message_id }}/replies",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "microsoftTeamsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: { contentType: 'html', content: $json.reply_html } }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2752,
+        -160
+      ],
+      "id": "e131337b-c27f-4d16-b7eb-559be44defa9",
+      "name": "reply in-thread",
+      "credentials": {
+        "microsoftTeamsOAuth2Api": {
+          "name": "Microsoft Teams bot (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_INSIGHTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_insights",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_INSIGHTS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "fingerprint": "={{ $('build reply').first().json.insight.fingerprint }}",
+            "jira_key": "={{ $('build reply').first().json.insight.jira_key }}",
+            "title": "={{ $('build reply').first().json.insight.title }}",
+            "root_cause": "={{ $('build reply').first().json.insight.root_cause }}",
+            "culprit": "={{ $('build reply').first().json.insight.culprit }}",
+            "resolution": "={{ $('build reply').first().json.insight.resolution }}",
+            "confidence": "={{ $('build reply').first().json.insight.confidence }}",
+            "source": "={{ $('build reply').first().json.insight.source }}",
+            "author": "={{ $('build reply').first().json.insight.author }}",
+            "evidence": "={{ $('build reply').first().json.insight.evidence }}",
+            "created_at": "={{ $('build reply').first().json.insight.created_at }}",
+            "thread_ref": "={{ $('build reply').first().json.insight.thread_ref }}",
+            "message_url": "={{ $('build reply').first().json.insight.message_url }}"
+          },
+          "schema": [
+            {
+              "id": "fingerprint",
+              "displayName": "fingerprint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "jira_key",
+              "displayName": "jira_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "root_cause",
+              "displayName": "root_cause",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "culprit",
+              "displayName": "culprit",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolution",
+              "displayName": "resolution",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "confidence",
+              "displayName": "confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "author",
+              "displayName": "author",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "evidence",
+              "displayName": "evidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "thread_ref",
+              "displayName": "thread_ref",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "message_url",
+              "displayName": "message_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2976,
+        -160
+      ],
+      "id": "b7af9597-5dbc-4fca-8156-f9834ecd1035",
+      "name": "write insight"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_RUNS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_runs",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_RUNS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflow": "={{ $('build reply').first().json.run.workflow }}",
+            "exec_id": "={{ $('build reply').first().json.run.exec_id }}",
+            "trigger": "={{ $('build reply').first().json.run.trigger }}",
+            "fired_by": "={{ $('build reply').first().json.run.fired_by }}",
+            "status": "={{ $('build reply').first().json.run.status }}",
+            "input_tokens": "={{ $('build reply').first().json.run.input_tokens }}",
+            "output_tokens": "={{ $('build reply').first().json.run.output_tokens }}",
+            "cost_usd": "={{ $('build reply').first().json.run.cost_usd }}",
+            "new_count": "={{ $('build reply').first().json.run.new_count }}",
+            "surging_count": "={{ $('build reply').first().json.run.surging_count }}",
+            "note": "={{ $('build reply').first().json.run.note }}",
+            "created_at": "={{ $('build reply').first().json.run.created_at }}",
+            "thread_ref": "={{ $('build reply').first().json.run.thread_ref }}"
+          },
+          "schema": [
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "exec_id",
+              "displayName": "exec_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "trigger",
+              "displayName": "trigger",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "fired_by",
+              "displayName": "fired_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "input_tokens",
+              "displayName": "input_tokens",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "output_tokens",
+              "displayName": "output_tokens",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cost_usd",
+              "displayName": "cost_usd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "new_count",
+              "displayName": "new_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "surging_count",
+              "displayName": "surging_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "thread_ref",
+              "displayName": "thread_ref",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3200,
+        -160
+      ],
+      "id": "d9d9b22e-37ef-4929-9584-26d60419f68d",
+      "name": "write run"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_INSIGHTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_insights",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_INSIGHTS_TABLE_ID"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        -160
+      ],
+      "id": "d26d86c1-abf5-49cb-8260-14f2e2be68e7",
+      "name": "load insights",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.microsoft.com/v1.0/teams/{{ $json.team_id }}/channels/{{ $json.channel_id }}/messages/{{ $json.root_message_id }}/replies?$top=50",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "microsoftTeamsOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2304,
+        -160
+      ],
+      "id": "db82f6be-61f2-406a-a7c9-faeac0156aab",
+      "name": "fetch thread replies",
+      "credentials": {
+        "microsoftTeamsOAuth2Api": {
+          "name": "Microsoft Teams bot (configure your own)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Race-free anti-duplicate: if another execution already replied to this message, abort.\nconst BOT_ID = 'REPLACE_WITH_YOUR_BOT_USER_ID'; // svc_triage_bot\nconst payload = $('build reply').first().json;\nlet replies = [];\ntry { replies = ($input.first().json && $input.first().json.value) || []; } catch (e) {}\nconst already = replies.some(r => ((((r||{}).from||{}).user||{}).id) === BOT_ID);\nif (already) return [];        // someone already answered -> do NOT post a duplicate, skip writes too\nreturn [{ json: payload }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2528,
+        -160
+      ],
+      "id": "7ce52206-d095-452d-83ce-d22ebcc8b31a",
+      "name": "post only if unanswered"
+    },
+    {
+      "parameters": {
+        "content": "# Log Triage — Ask (interactive)\nPost `TRIAGE AGENT …` in Teams → an investigated answer in-thread.",
+        "height": 120,
+        "width": 900,
+        "color": 1
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        -470
+      ],
+      "id": "c3267000-8bf0-4d16-81a5-4b37280cc993",
+      "name": "title"
+    },
+    {
+      "parameters": {
+        "content": "### 1 · Receive & guard\nTeams trigger → re-fetch full message (Graph) → idempotency + signal + self-loop guard",
+        "height": 300,
+        "width": 824,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        -320
+      ],
+      "id": "0aaee574-f10a-49ce-81db-6ea4701ae97d",
+      "name": "s1"
+    },
+    {
+      "parameters": {
+        "content": "### 2 · Ground in the case-file\nLoad known signatures + prior insights (shared with the digest)",
+        "height": 300,
+        "width": 748,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        392,
+        -320
+      ],
+      "id": "a48026ce-6de3-426b-8c07-440f87243473",
+      "name": "s2"
+    },
+    {
+      "parameters": {
+        "content": "### 3 · Investigate\nBedrock agent + ELK & Jira MCP tools",
+        "height": 540,
+        "width": 480,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1148,
+        -320
+      ],
+      "id": "e9c371ef-f7a0-4136-81ea-d7b0a56a1fa2",
+      "name": "s3"
+    },
+    {
+      "parameters": {
+        "content": "### 4 · Answer & record\nParse → blame → pre-post dedup → reply in-thread → write insight + run",
+        "height": 300,
+        "width": 1784,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1636,
+        -320
+      ],
+      "id": "590c1cac-3ca7-4e93-85ae-8fd56f78883b",
+      "name": "s4"
+    }
+  ],
+  "connections": {
+    "Teams Trigger · channel message": {
+      "main": [
+        [
+          {
+            "node": "parse ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse ids": {
+      "main": [
+        [
+          {
+            "node": "Get full message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get full message": {
+      "main": [
+        [
+          {
+            "node": "guard + parse ask",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "guard + parse ask": {
+      "main": [
+        [
+          {
+            "node": "load known signatures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "load known signatures": {
+      "main": [
+        [
+          {
+            "node": "load insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build agent input": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - answer": {
+      "main": [
+        [
+          {
+            "node": "parse answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse answer": {
+      "main": [
+        [
+          {
+            "node": "blame enrich",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "blame enrich": {
+      "main": [
+        [
+          {
+            "node": "build reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build reply": {
+      "main": [
+        [
+          {
+            "node": "fetch thread replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "reply in-thread": {
+      "main": [
+        [
+          {
+            "node": "write insight",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "write insight": {
+      "main": [
+        [
+          {
+            "node": "write run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AWS Bedrock (opus 4.6)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - answer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Client": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - answer",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atlassian MCP": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - answer",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "load insights": {
+      "main": [
+        [
+          {
+            "node": "build agent input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fetch thread replies": {
+      "main": [
+        [
+          {
+            "node": "post only if unanswered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "post only if unanswered": {
+      "main": [
+        [
+          {
+            "node": "reply in-thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}

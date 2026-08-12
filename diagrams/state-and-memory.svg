@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 542" width="900" height="542" role="img" aria-labelledby="t d">
+<title id="t">Shared state between the two workflows, and how it became an echo chamber</title>
+<desc id="d">Three durable stores sit between a scheduled digest workflow and an interactive Ask workflow. Both read and write the shared case-file, which lets conclusions compound but also allowed one stale ticket reference to be counted twice as independent corroboration.</desc>
+<style>
+  :root {
+    --bg:#ffffff; --ink:#1f2933; --ink-dim:#5b6b7c; --line:#9aa7b4; --card:#f6f8fa;
+    --wf:#2f7dd1; --store:#8a5cd6; --ok:#2f8f5b; --warn:#c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0d1117; --ink:#e6edf3; --ink-dim:#9aa7b4; --line:#6e7d8c; --card:#161b22;
+      --wf:#6cb0f5; --store:#b18cf0; --ok:#56c98a; --warn:#f0776a;
+    }
+  }
+  .bg{fill:var(--bg);}
+  text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:var(--ink);}
+  .mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;}
+  .dim{fill:var(--ink-dim);}
+  .h{font-size:12.5px;font-weight:600;} .s{font-size:11px;} .xs{font-size:10px;}
+  .box{fill:var(--card);stroke:var(--line);stroke-width:1.25;}
+  .flow{stroke:var(--line);stroke-width:1.5;fill:none;}
+  .wfs{stroke:var(--wf);} .wff{fill:var(--wf);}
+  .sts{stroke:var(--store);} .stf{fill:var(--store);}
+  .oks{stroke:var(--ok);} .okf{fill:var(--ok);}
+  .wns{stroke:var(--warn);} .wnf{fill:var(--warn);}
+</style>
+<rect class="bg" width="900" height="542" rx="6"/>
+<defs>
+  <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker>
+  <marker id="mw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="var(--warn)"/></marker>
+</defs>
+
+<!-- ── the two workflows ─────────────────────────────────────── -->
+<rect class="box wfs" x="20" y="60" width="176" height="76" rx="6" stroke-width="2"/>
+<text class="h" x="34" y="82">Daily digest</text>
+<text class="xs dim" x="34" y="98">scheduled · pushes</text>
+<text class="xs dim" x="34" y="112">clusters and grades the</text>
+<text class="xs dim" x="34" y="125">last 24h, unprompted</text>
+
+<rect class="box wfs" x="20" y="286" width="176" height="76" rx="6" stroke-width="2"/>
+<text class="h" x="34" y="308">Ask</text>
+<text class="xs dim" x="34" y="324">interactive · pulls</text>
+<text class="xs dim" x="34" y="338">answers one question,</text>
+<text class="xs dim" x="34" y="351">in-thread, on demand</text>
+
+<text class="xs wff" x="34" y="164">Same model. Same tools.</text>
+<text class="xs wff" x="34" y="178">Same memory. Opposite</text>
+<text class="xs wff" x="34" y="192">direction.</text>
+
+<!-- ── the three stores ──────────────────────────────────────── -->
+<rect class="box sts" x="300" y="52" width="250" height="86" rx="6"/>
+<text class="h mono" x="314" y="72">triage_signatures</text>
+<text class="s" x="314" y="90">“Have we seen this pattern?”</text>
+<text class="xs dim" x="314" y="107">Keyed on the normalized fingerprint.</text>
+<text class="xs dim" x="314" y="120">Must stay token-stable — the new-vs-seen</text>
+<text class="xs dim" x="314" y="132">arithmetic depends on it. Upserted.</text>
+
+<rect class="box sts" x="300" y="164" width="250" height="86" rx="6" stroke-width="2"/>
+<text class="h mono" x="314" y="184">triage_insights</text>
+<text class="s" x="314" y="202">“What do we actually know about it?”</text>
+<text class="xs dim" x="314" y="219">The shared case-file. Append-only, read</text>
+<text class="xs dim" x="314" y="232">latest per fingerprint — so history is kept</text>
+<text class="xs dim" x="314" y="244">and empty-key collisions are impossible.</text>
+
+<rect class="box sts" x="300" y="276" width="250" height="72" rx="6"/>
+<text class="h mono" x="314" y="296">triage_runs</text>
+<text class="s" x="314" y="314">“What ran, and what did it cost?”</text>
+<text class="xs dim" x="314" y="331">Business context the platform's execution</text>
+<text class="xs dim" x="314" y="343">record lacks. Appended by both.</text>
+
+<!-- ── arrows: digest ────────────────────────────────────────── -->
+<path class="flow wfs" d="M196,84 L300,84" marker-start="url(#m)" marker-end="url(#m)"/>
+<text class="xs wff" x="218" y="78">read + write</text>
+
+<path class="flow wfs" d="M196,104 C250,104 254,190 300,190" marker-start="url(#m)" marker-end="url(#m)"/>
+<path class="flow wfs" d="M196,124 C240,124 250,300 300,300" marker-end="url(#m)"/>
+
+<!-- ── arrows: ask ───────────────────────────────────────────── -->
+<path class="flow wfs" d="M196,300 C240,300 254,120 300,120" marker-end="url(#m)"/>
+<text class="xs wff" x="212" y="268">read only</text>
+<path class="flow wfs" d="M196,318 C250,318 258,220 300,220" marker-start="url(#m)" marker-end="url(#m)"/>
+<path class="flow wfs" d="M196,338 L300,338" marker-end="url(#m)"/>
+
+<!-- ── why it compounds ──────────────────────────────────────── -->
+<line class="flow" x1="576" y1="52" x2="576" y2="348" stroke-dasharray="2 4" stroke-width="1"/>
+<text class="s okf" x="596" y="70">Why the case-file earns its place</text>
+<text class="xs dim" x="596" y="88">The digest surfaces prior interactive answers;</text>
+<text class="xs dim" x="596" y="102">Ask builds on the digest's findings — “we</text>
+<text class="xs dim" x="596" y="116">previously concluded…”. Conclusions compound</text>
+<text class="xs dim" x="596" y="130">across both directions instead of each agent</text>
+<text class="xs dim" x="596" y="144">re-deriving everything from cold.</text>
+
+<text class="s okf" x="596" y="176">Two joins that silently return nothing</text>
+<text class="xs dim" x="596" y="194">1 · Both stores must key on the <tspan class="mono">same</tspan></text>
+<text class="xs dim" x="596" y="208">normalized hash. The model returns either a</text>
+<text class="xs dim" x="596" y="222">hash or a raw pattern, so the write path</text>
+<text class="xs dim" x="596" y="236">re-normalizes. Get this wrong and the join</text>
+<text class="xs dim" x="596" y="250">returns empty forever, with no error.</text>
+<text class="xs dim" x="596" y="270">2 · The two loads must be a <tspan class="mono">linear chain</tspan>.</text>
+<text class="xs dim" x="596" y="284">A fan-in from a common source can run the</text>
+<text class="xs dim" x="596" y="298">downstream node before the second branch</text>
+<text class="xs dim" x="596" y="312">finishes — handing the agent an empty prior-</text>
+<text class="xs dim" x="596" y="326">conclusions block, silently.</text>
+
+<!-- ── the echo chamber ──────────────────────────────────────── -->
+<line class="flow wns" x1="20" y1="382" x2="880" y2="382" stroke-dasharray="3 3" stroke-width="1"/>
+<text class="s wnf" x="20" y="404">The echo chamber — how a shared memory came to agree with itself</text>
+
+<rect class="box wns" x="20" y="418" width="146" height="50" rx="6"/>
+<text class="xs" x="30" y="436">① seeded row</text>
+<text class="xs dim" x="30" y="450">a prose caveat, “ticket X is</text>
+<text class="xs dim" x="30" y="462">adjacent”, flattened to a key</text>
+
+<rect class="box wns" x="192" y="418" width="146" height="50" rx="6"/>
+<text class="xs" x="202" y="436">② prompt obeys</text>
+<text class="xs dim" x="202" y="450">“known signature? cite its</text>
+<text class="xs dim" x="202" y="462">ticket, don't re-investigate”</text>
+
+<rect class="box wns" x="364" y="418" width="146" height="50" rx="6"/>
+<text class="xs" x="374" y="436">③ insight written</text>
+<text class="xs dim" x="374" y="450">the echoed ticket is stored</text>
+<text class="xs dim" x="374" y="462">as a conclusion of its own</text>
+
+<rect class="box wns" x="536" y="418" width="158" height="50" rx="6" stroke-width="2"/>
+<text class="xs wnf" x="546" y="436">④ counted as 2 signals</text>
+<text class="xs dim" x="546" y="450">catalog + insight — but both</text>
+<text class="xs dim" x="546" y="462">descend from the same seed</text>
+
+<rect class="box oks" x="720" y="418" width="160" height="50" rx="6" stroke-width="2"/>
+<text class="xs okf" x="730" y="436">the fix</text>
+<text class="xs dim" x="730" y="450">provenance, not citations:</text>
+<text class="xs dim" x="730" y="462">those two count as ONE</text>
+
+<path class="flow wns" d="M166,443 L192,443" marker-end="url(#mw)"/>
+<path class="flow wns" d="M338,443 L364,443" marker-end="url(#mw)"/>
+<path class="flow wns" d="M510,443 L536,443" marker-end="url(#mw)"/>
+<path class="flow oks" d="M694,443 L720,443" marker-end="url(#mw)"/>
+
+<!-- ③ feeds back into the seed: its own lane, below the row -->
+<path class="flow wns" stroke-dasharray="3 3" d="M437,468 L437,486 L93,486 L93,468" marker-end="url(#mw)"/>
+<text class="xs wnf" x="447" y="490">③ writes back — so the echo is self-reinforcing</text>
+
+<text class="xs dim" x="20" y="512">The tell: the answer cited a culprit commit and a ticket with no link between them — the commit's subject never mentioned it. “Confirmed” requires</text>
+<text class="xs dim" x="20" y="526">genuinely independent signals, so a corroboration rule has to track where a claim came from, not how many times it appears.</text>
+</svg>

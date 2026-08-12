@@ -1,0 +1,202 @@
+[
+  {
+    "id": 1,
+    "fingerprint": "c0f56f36",
+    "pattern": "Null check operator used on a null value",
+    "first_seen": "2026-05-02T06:11:04.310Z",
+    "last_seen": "2026-06-24T18:52:11.884Z",
+    "last_count": 612,
+    "runs_seen": 8,
+    "status": "seen",
+    "jira_key": "",
+    "suppressed": false,
+    "last_finding": "Long-latent: blamed commit is 14 months old. Not a 3.4.x regression.",
+    "createdAt": "2026-05-02T06:11:04.310Z",
+    "updatedAt": "2026-06-24T18:52:11.884Z",
+    "_dimensions_note": "Not stored on the row \u2014 carried alongside each signature in-flight, from the nested aggregation. Shown here so the shape is legible.",
+    "_blast_radius": {
+      "installers": 41,
+      "devices": 205,
+      "sessions": 233
+    },
+    "_app_versions": {
+      "3.4.1+340001": 402,
+      "3.4.0+340000": 210
+    },
+    "_platforms": {
+      "android": 498,
+      "ios": 114
+    }
+  },
+  {
+    "id": 2,
+    "fingerprint": "ac3205fb",
+    "pattern": "SocketException Failed host lookup for api host",
+    "first_seen": "2026-05-02T07:44:19.002Z",
+    "last_seen": "2026-06-24T19:03:47.115Z",
+    "last_count": 428,
+    "runs_seen": 8,
+    "status": "seen",
+    "jira_key": "",
+    "suppressed": true,
+    "last_finding": "Environmental \u2014 installer connectivity. Suppressed: real, understood, not actionable.",
+    "createdAt": "2026-05-02T07:44:19.002Z",
+    "updatedAt": "2026-06-24T19:03:47.115Z",
+    "_dimensions_note": "Not stored on the row \u2014 carried alongside each signature in-flight, from the nested aggregation. Shown here so the shape is legible.",
+    "_blast_radius": {
+      "installers": 63,
+      "devices": 187,
+      "sessions": 391
+    },
+    "_app_versions": {
+      "3.4.1+340001": 371,
+      "3.4.0+340000": 57
+    },
+    "_platforms": {
+      "android": 402,
+      "ios": 26
+    }
+  },
+  {
+    "id": 3,
+    "fingerprint": "b7c00e3a",
+    "pattern": "Bad state Cannot add new events after calling close",
+    "first_seen": "2026-06-19T11:02:55.640Z",
+    "last_seen": "2026-06-24T17:20:09.771Z",
+    "last_count": 96,
+    "runs_seen": 4,
+    "status": "surging",
+    "jira_key": "ABC-141",
+    "suppressed": false,
+    "last_finding": "Rate 4.1x baseline. Controller disposed while a subscription was still active.",
+    "createdAt": "2026-06-19T11:02:55.640Z",
+    "updatedAt": "2026-06-24T17:20:09.771Z",
+    "_dimensions_note": "Not stored on the row \u2014 carried alongside each signature in-flight, from the nested aggregation. Shown here so the shape is legible.",
+    "_blast_radius": {
+      "installers": 12,
+      "devices": 44,
+      "sessions": 51
+    },
+    "_app_versions": {
+      "3.4.1+340001": 96
+    },
+    "_platforms": {
+      "android": 71,
+      "ios": 25
+    }
+  },
+  {
+    "id": 4,
+    "fingerprint": "a3c585c7",
+    "pattern": "HTTP request failed status after retries",
+    "first_seen": "2026-06-08T09:31:12.408Z",
+    "last_seen": "2026-06-24T16:47:33.219Z",
+    "last_count": 174,
+    "runs_seen": 8,
+    "status": "seen",
+    "jira_key": "ABC-118",
+    "suppressed": false,
+    "last_finding": "status is null \u2014 the status code is never surfaced. Retry count always 0.",
+    "createdAt": "2026-06-08T09:31:12.408Z",
+    "updatedAt": "2026-06-24T16:47:33.219Z",
+    "_dimensions_note": "Not stored on the row \u2014 carried alongside each signature in-flight, from the nested aggregation. Shown here so the shape is legible.",
+    "_blast_radius": {
+      "installers": 9,
+      "devices": 23,
+      "sessions": 88
+    },
+    "_app_versions": {
+      "3.4.1+340001": 121,
+      "3.4.0+340000": 53
+    },
+    "_platforms": {
+      "android": 96,
+      "ios": 78
+    }
+  },
+  {
+    "id": 5,
+    "fingerprint": "dbc822f8",
+    "pattern": "Failed to load thumbnail for asset",
+    "first_seen": "2026-05-02T06:03:27.963Z",
+    "last_seen": "2026-06-24T19:16:08.128Z",
+    "last_count": 1104,
+    "runs_seen": 8,
+    "status": "seen",
+    "jira_key": "ABC-092,ABC-094",
+    "suppressed": false,
+    "last_finding": "Expired pre-signed asset URLs. Highest volume signature; low severity.",
+    "createdAt": "2026-05-02T06:03:27.963Z",
+    "updatedAt": "2026-06-24T19:16:08.128Z",
+    "_dimensions_note": "Not stored on the row \u2014 carried alongside each signature in-flight, from the nested aggregation. Shown here so the shape is legible.",
+    "_blast_radius": {
+      "installers": 38,
+      "devices": 261,
+      "sessions": 604
+    },
+    "_app_versions": {
+      "3.4.1+340001": 902,
+      "3.4.0+340000": 141,
+      "3.3.7+330700": 61
+    },
+    "_platforms": {
+      "android": 947,
+      "ios": 157
+    }
+  },
+  {
+    "id": 6,
+    "fingerprint": "9d7cc7b8",
+    "pattern": "Timeout fetching remote configuration",
+    "first_seen": "2026-06-23T05:58:41.226Z",
+    "last_seen": "2026-06-24T06:12:03.550Z",
+    "last_count": 37,
+    "runs_seen": 1,
+    "status": "new",
+    "jira_key": "",
+    "suppressed": false,
+    "last_finding": "",
+    "createdAt": "2026-06-23T05:58:41.226Z",
+    "updatedAt": "2026-06-24T06:12:03.550Z",
+    "_dimensions_note": "Not stored on the row \u2014 carried alongside each signature in-flight, from the nested aggregation. Shown here so the shape is legible.",
+    "_blast_radius": {
+      "installers": 7,
+      "devices": 19,
+      "sessions": 33
+    },
+    "_app_versions": {
+      "3.4.1+340001": 37
+    },
+    "_platforms": {
+      "android": 22,
+      "ios": 15
+    }
+  },
+  {
+    "id": 7,
+    "fingerprint": "817b31bb",
+    "pattern": "Unhandled platform exception on camera permission",
+    "first_seen": "2026-06-24T10:04:16.771Z",
+    "last_seen": "2026-06-24T15:39:52.104Z",
+    "last_count": 8,
+    "runs_seen": 1,
+    "status": "new",
+    "jira_key": "",
+    "suppressed": false,
+    "last_finding": "",
+    "createdAt": "2026-06-24T10:04:16.771Z",
+    "updatedAt": "2026-06-24T15:39:52.104Z",
+    "_dimensions_note": "Not stored on the row \u2014 carried alongside each signature in-flight, from the nested aggregation. Shown here so the shape is legible.",
+    "_blast_radius": {
+      "installers": 3,
+      "devices": 5,
+      "sessions": 5
+    },
+    "_app_versions": {
+      "3.4.1+340001": 8
+    },
+    "_platforms": {
+      "android": 8
+    }
+  }
+]

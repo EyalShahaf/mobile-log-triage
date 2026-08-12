@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log Triage — Supervision &amp; Spend</title>
+<style>
+:root {
+  --bg:#f4f6f8; --panel:#ffffff; --ink:#16202a; --dim:#5b6b7c; --line:#dde3e9;
+  --hero-a:#123a63; --hero-b:#0d2946; --hero-ink:#eaf2fb;
+  --digest:#2f6fd0; --ask:#1c9e86; --ok:#2f8f5b; --warn:#c0392b; --mute:#8c99a6;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0d1117; --panel:#161b22; --ink:#e6edf3; --dim:#9aa7b4; --line:#2b333c;
+    --hero-a:#12304f; --hero-b:#0a1d31; --hero-ink:#eaf2fb;
+    --digest:#6cb0f5; --ask:#3fc9ac; --ok:#56c98a; --warn:#f0776a; --mute:#7b8794;
+  }
+}
+* { box-sizing:border-box; }
+body {
+  margin:0; background:var(--bg); color:var(--ink);
+  font:14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap { max-width:1120px; margin:0 auto; padding:20px 20px 40px; }
+header { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:16px; }
+header h1 { font-size:16px; margin:0; letter-spacing:-.01em; }
+header p { margin:2px 0 0; font-size:12.5px; color:var(--dim); max-width:70ch; }
+.badge {
+  margin-left:auto; font-size:10.5px; letter-spacing:.09em; text-transform:uppercase;
+  border:1px solid var(--line); color:var(--dim); border-radius:20px; padding:3px 10px; white-space:nowrap;
+}
+.card { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+.hero {
+  background:linear-gradient(120deg, var(--hero-a), var(--hero-b));
+  color:var(--hero-ink); border:none; border-radius:10px;
+  padding:18px 22px; margin-bottom:14px;
+  display:flex; align-items:center; gap:26px; flex-wrap:wrap;
+}
+.hero .lbl { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; opacity:.8; }
+.hero .big { font-size:40px; font-weight:700; line-height:1.05; letter-spacing:-.02em; }
+.hero p { margin:0; font-size:12.5px; opacity:.85; max-width:46ch; }
+.est {
+  font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; font-weight:600;
+  border:1px solid currentColor; border-radius:20px; padding:1px 7px; opacity:.75;
+  vertical-align:middle; margin-left:8px;
+}
+.kpis { display:grid; grid-template-columns:repeat(6, 1fr); gap:12px; margin-bottom:14px; }
+.kpi { padding:12px 14px; }
+.kpi .lbl { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+.kpi .val { font-size:21px; font-weight:700; margin:5px 0 2px; letter-spacing:-.01em; }
+.kpi .sub { font-size:11px; color:var(--dim); }
+.sec { padding:16px 18px; margin-bottom:14px; }
+.sec h2 { font-size:13.5px; margin:0 0 2px; }
+.sec .note { font-size:11.5px; color:var(--dim); margin:0 0 12px; max-width:80ch; }
+.legend { float:right; display:flex; gap:14px; font-size:11px; color:var(--dim); }
+.swatch { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+.cols { display:grid; grid-template-columns:1.55fr 1fr; gap:14px; align-items:start; }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+th { font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); font-weight:600; }
+td.num, th.num { text-align:right; font-family:var(--mono); font-size:11px; }
+/* sticky-bottom always overlays a row mid-scroll; the shadow makes it read as a
+   floating pinned total rather than a collision. */
+tfoot tr td {
+  position:sticky; bottom:0; background:var(--panel); font-weight:700;
+  border-top:2px solid var(--line); box-shadow:0 -7px 11px -7px rgba(0,0,0,.22);
+}
+tr.spacer td { height:30px; border-bottom:none; }
+.pill {
+  display:inline-block; font-size:10px; font-weight:600; letter-spacing:.04em;
+  border-radius:20px; padding:1px 8px; color:#fff;
+}
+.pill.digest { background:var(--digest); } .pill.ask { background:var(--ask); }
+.st-ok { color:var(--ok); } .st-warn { color:var(--warn); } .st-mute { color:var(--mute); }
+.scroll { max-height:330px; overflow-y:auto; }
+.insight { padding:11px 0; border-bottom:1px solid var(--line); }
+.insight:last-child { border-bottom:none; }
+.insight .top { display:flex; align-items:center; gap:8px; margin-bottom:4px; flex-wrap:wrap; }
+.insight h3 { font-size:12.5px; margin:0; font-weight:600; line-height:1.35; }
+.insight p { font-size:11.5px; color:var(--dim); margin:3px 0 0; }
+.conf { font-size:10px; font-weight:700; letter-spacing:.04em; }
+.conf.confirmed { color:var(--ok); } .conf.likely { color:var(--digest); }
+.conf.needs { color:var(--mute); }
+.tick { font-family:var(--mono); font-size:10.5px; color:var(--dim); }
+footer { display:flex; gap:16px; flex-wrap:wrap; font-size:11.5px; color:var(--dim);
+         border-top:1px solid var(--line); margin-top:18px; padding-top:12px; }
+footer .fill { flex:1; }
+@media (max-width:900px) {
+  .kpis { grid-template-columns:repeat(3,1fr); }
+  .cols { grid-template-columns:1fr; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>Log Triage · Supervision &amp; Spend</h1>
+    <p>Live operations and cost view for the mobile-log triage platform — the daily digest and the
+       interactive Ask agent, on one screen.</p>
+  </div>
+  <span class="badge">read-only · sample data</span>
+</header>
+
+<div class="hero">
+  <div>
+    <div class="lbl">Total spend · all-time <span class="est">estimate</span></div>
+    <div class="big" id="heroTotal">—</div>
+  </div>
+  <p>Estimated model token cost since the platform went live — digest and interactive Ask combined.
+     Reconciled monthly against the provider's actual billing.</p>
+</div>
+
+<div class="kpis" id="kpis"></div>
+
+<div class="card sec">
+  <div class="legend">
+    <span><span class="swatch" style="background:var(--digest)"></span>digest</span>
+    <span><span class="swatch" style="background:var(--ask)"></span>ask</span>
+  </div>
+  <h2>Spend — last 30 days <span class="est">estimate</span></h2>
+  <p class="note">Estimated daily token cost, split by workflow kind. Derived from the automation
+     platform's own token estimates × a documented provider rate — so treat it as a trend, not a bill.</p>
+  <div id="chart"></div>
+</div>
+
+<div class="cols">
+  <div class="card sec">
+    <h2>Runs</h2>
+    <p class="note">Every digest (scheduled 07:00) and Ask (engineer question) run — who fired it,
+       status, tokens, estimated cost, latency. The Σ row stays pinned while you scroll.</p>
+    <div class="scroll">
+      <table id="runs"></table>
+    </div>
+  </div>
+
+  <div class="card sec">
+    <h2>Recent insights</h2>
+    <p class="note">What the platform has concluded — written by <em>both</em> the digest and Ask,
+       and shared between them.</p>
+    <div class="scroll" id="insights"></div>
+  </div>
+</div>
+
+<footer>
+  <span>Dashboard v1.0.3 · costs are estimates · read-only</span>
+  <span class="fill"></span>
+  <span>Rendered from <span class="tick">examples/*.sample.json</span> — no production data</span>
+</footer>
+
+</div>
+
+<script>
+// ── synthetic dataset ────────────────────────────────────────────────────────
+// Deterministic sample data. Shapes match triage_runs / triage_insights plus the
+// per-execution metrics the supervision backend derives from the executions API.
+const RATE_IN = 5.50 / 1e6, RATE_OUT = 27.50 / 1e6;   // per-token, one documented constant
+
+const DAILY = [
+  [0.14,0], [0.13,0.07], [0.15,0.14], [0.12,0], [0.16,0.21], [0.14,0.07], [0.13,0],
+  [0.15,0.14], [0.17,0.28], [0.12,0.07], [0.14,0], [0.16,0.14], [0.13,0.07], [0.11,0],
+  [0.15,0.21], [0.14,0.14], [0.16,0.07], [0.12,0], [0.13,0.14], [0.15,0.28], [0.14,0.07],
+  [0.11,0], [0.16,0.21], [0.13,0.14], [0.15,0], [0.14,0.07], [0.12,0.14], [0.16,0.21],
+  [0.13,0.07], [0.07,0]
+];
+
+const RUNS = [
+  ["2d ago","ask","—","success",11574,572,3,4,40.8],
+  ["2d ago","ask","—","canceled",2941,0,1,2,8.4],
+  ["2d ago","ask","—","success",10835,434,3,4,33.2],
+  ["2d ago","ask","—","success",15455,411,3,4,41.6],
+  ["2d ago","ask","—","success",10806,373,3,4,35.8],
+  ["2d ago","ask","—","success",10796,401,3,4,40.5],
+  ["2d ago","ask","—","success",0,0,0,0,3.5],
+  ["2d ago","ask","—","success",0,0,0,0,3.4],
+  ["3d ago","digest","—","success",19412,1204,4,6,41.6],
+  ["3d ago","digest","—","success",0,0,0,0,7.0],
+  ["4d ago","digest","—","success",18478,968,4,6,38.9],
+  ["4d ago","ask","—","success",9204,388,3,3,29.7],
+  ["5d ago","digest","—","success",21038,1341,5,7,47.2],
+  ["5d ago","ask","—","error",4210,0,1,1,12.1],
+  ["6d ago","digest","—","success",17920,902,4,5,36.4]
+];
+
+const INSIGHTS = [
+  ["digest","Confirmed","Events added to a closed stream controller after screen disposal",
+   "The detail screen's controller is closed in dispose(), but an in-flight request completes afterwards and pushes to the closed sink.","ABC-141"],
+  ["digest","Likely","Null check on a null value in the offline cache read path",
+   "readCached() returns null on a cache miss, but the caller uses the null-check operator. Blamed commit is 14 months old — latent, not a regression.",""],
+  ["ask","Likely","Retry wrapper reports a null status and a zero retry count",
+   "The message interpolates a nullable status and reads the counter before the loop increments it. The log line is itself the defect.","ABC-118"],
+  ["digest","Confirmed","Host lookup failures are environmental, not a code defect",
+   "63 installers / 187 devices, no version or platform concentration. Suppressed in the dedup store.",""],
+  ["digest","Needs-investigation","Remote configuration fetch timeouts — insufficient signal",
+   "37 events / 7 installers over 2 days, no blamable literal. Next: check whether these coincide in-session with the host-lookup signature.",""]
+];
+
+// ── derived figures ──────────────────────────────────────────────────────────
+const usd = n => '$' + n.toFixed(2);
+const sum = a => a.reduce((x, y) => x + y, 0);
+const total30 = sum(DAILY.map(d => d[0] + d[1]));
+const total7  = sum(DAILY.slice(-7).map(d => d[0] + d[1]));
+const allTime = total30 + 2.41;                      // 30d window + earlier history
+const ok = RUNS.filter(r => r[3] === 'success').length;
+const timed = RUNS.filter(r => r[3] === 'success' && r[8] > 5);
+
+document.getElementById('heroTotal').textContent = usd(allTime);
+
+document.getElementById('kpis').innerHTML = [
+  ['Runs · 7d', RUNS.length, 'digest + ask'],
+  ['Spend · 7d', usd(total7) + ' <span class="est">est</span>', usd(total30) + ' in 30d'],
+  ['Success rate', (ok / RUNS.length * 100).toFixed(1) + '%', ok + ' of ' + RUNS.length + ' runs'],
+  ['Avg latency', (sum(timed.map(r => r[8])) / timed.length).toFixed(1) + 's', 'successful runs'],
+  ['Questions · 7d', RUNS.filter(r => r[1] === 'ask').length, 'answered via Ask'],
+  ['Last digest', '3d ago', 'scheduled 07:00']
+].map(([l, v, s]) =>
+  `<div class="card kpi"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`
+).join('');
+
+// ── stacked bar chart, hand-rolled SVG ──────────────────────────────────────
+// Thirty <rect> pairs and a few <text> labels. A charting library would add a build
+// step, a dependency and a bundle to serve, in exchange for interaction this doesn't need.
+(function chart() {
+  const W = 1040, H = 170, PAD_L = 42, PAD_B = 26, PAD_T = 8;
+  const max = Math.max(...DAILY.map(d => d[0] + d[1])) * 1.15;
+  const plotW = W - PAD_L - 8, plotH = H - PAD_B - PAD_T;
+  const bw = plotW / DAILY.length;
+  const y = v => PAD_T + plotH - (v / max) * plotH;
+  const parts = [];
+
+  [0, max / 2, max].forEach(v => {
+    parts.push(`<line x1="${PAD_L}" y1="${y(v)}" x2="${W - 8}" y2="${y(v)}"
+      stroke="var(--line)" stroke-width="1"${v ? ' stroke-dasharray="2 3"' : ''}/>`);
+    parts.push(`<text x="${PAD_L - 8}" y="${y(v) + 3.5}" text-anchor="end"
+      font-size="9.5" fill="var(--dim)">$${v.toFixed(2)}</text>`);
+  });
+
+  DAILY.forEach(([dg, as], i) => {
+    const x = PAD_L + i * bw + bw * 0.18, w = bw * 0.64;
+    const hD = (dg / max) * plotH, hA = (as / max) * plotH;
+    if (hA > 0) parts.push(`<rect x="${x}" y="${y(dg + as)}" width="${w}" height="${hA}" fill="var(--ask)" rx="1.5"/>`);
+    if (hD > 0) parts.push(`<rect x="${x}" y="${y(dg)}" width="${w}" height="${hD}" fill="var(--digest)" rx="1.5"/>`);
+    if (i % 4 === 0 || i === DAILY.length - 1) {
+      const d = new Date(Date.now() - (DAILY.length - 1 - i) * 864e5);
+      parts.push(`<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle"
+        font-size="9.5" fill="var(--dim)">${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}</text>`);
+    }
+  });
+
+  document.getElementById('chart').innerHTML =
+    `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img"
+       aria-label="Stacked daily model spend for the last 30 days, split by digest and ask.">
+       ${parts.join('')}</svg>`;
+})();
+
+// ── runs table ──────────────────────────────────────────────────────────────
+(function runsTable() {
+  const cost = r => r[4] * RATE_IN + r[5] * RATE_OUT;
+  const cls = { success: 'st-ok', error: 'st-warn', canceled: 'st-mute' };
+  const rows = RUNS.map(r => `<tr>
+    <td>${r[0]}</td>
+    <td><span class="pill ${r[1]}">${r[1]}</span></td>
+    <td>${r[2]}</td>
+    <td class="${cls[r[3]]}">${r[3]}</td>
+    <td class="num">${r[4].toLocaleString()}</td>
+    <td class="num">${r[5].toLocaleString()}</td>
+    <td class="num">${r[6]}</td>
+    <td class="num">${r[7]}</td>
+    <td class="num">${r[8] < 5 ? r[8].toFixed(1) + 's' : r[8].toFixed(1) + 's'}</td>
+    <td class="num">${usd(cost(r))}</td></tr>`).join('');
+
+  document.getElementById('runs').innerHTML = `
+    <thead><tr>
+      <th>When</th><th>Kind</th><th>Fired by</th><th>Status</th>
+      <th class="num">In</th><th class="num">Out</th><th class="num">LLM</th>
+      <th class="num">Tool</th><th class="num">Time</th><th class="num">Cost</th>
+    </tr></thead>
+    <tbody>${rows}<tr class="spacer"><td colspan="10"></td></tr></tbody>
+    <tfoot>
+      <tr>
+        <td colspan="4">Σ ${RUNS.length} runs</td>
+        <td class="num">${sum(RUNS.map(r => r[4])).toLocaleString()}</td>
+        <td class="num">${sum(RUNS.map(r => r[5])).toLocaleString()}</td>
+        <td class="num">${sum(RUNS.map(r => r[6]))}</td>
+        <td class="num">${sum(RUNS.map(r => r[7]))}</td>
+        <td class="num">—</td>
+        <td class="num">${usd(sum(RUNS.map(cost)))}</td>
+      </tr>
+    </tfoot>`;
+})();
+
+// ── insights panel ──────────────────────────────────────────────────────────
+document.getElementById('insights').innerHTML = INSIGHTS.map(([src, conf, title, body, key]) => {
+  const k = conf.toLowerCase().startsWith('needs') ? 'needs' : conf.toLowerCase();
+  return `<div class="insight">
+    <div class="top">
+      <span class="pill ${src}">${src}</span>
+      <span class="conf ${k}">${conf}</span>
+      ${key ? `<span class="tick">${key}</span>` : ''}
+    </div>
+    <h3>${title}</h3>
+    <p>${body}</p>
+  </div>`;
+}).join('');
+</script>
+</body>
+</html>

@@ -1,0 +1,1289 @@
+{
+  "name": "Mobile Log Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://kibana.internal.example.com/internal/bsearch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "ApiKey REPLACE_WITH_YOUR_OWN_CREDENTIAL"
+            },
+            {
+              "name": "kbn-xsrf",
+              "value": "true"
+            },
+            {
+              "name": "elastic-api-version",
+              "value": "1"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"batch\": [{\"request\": {\"params\": {\"index\": \"logs-*\", \"body\": {\"size\": 0, \"query\": {\"bool\": {\"filter\": [{\"term\": {\"kubernetes.labels.app_kubernetes_io/name.keyword\": \"mobile-log-relay\"}}, {\"term\": {\"json.log_source.keyword\": \"mobile\"}}, {\"term\": {\"json.log.level.keyword\": \"ERROR\"}}, {\"range\": {\"@timestamp\": {\"gte\": \"now-24h\"}}}]}}, \"aggs\": {\"sigs\": {\"categorize_text\": {\"field\": \"json.message\", \"size\": 25}, \"aggs\": {\"installers\": {\"cardinality\": {\"field\": \"json.installer_id.keyword\"}}, \"devices\": {\"cardinality\": {\"field\": \"json.device_id.keyword\"}}, \"sessions\": {\"cardinality\": {\"field\": \"json.session_id.keyword\"}}, \"versions\": {\"terms\": {\"field\": \"json.app_version.keyword\", \"size\": 6}}, \"platforms\": {\"terms\": {\"field\": \"json.platform.keyword\", \"size\": 3}}, \"first\": {\"min\": {\"field\": \"@timestamp\"}}, \"last\": {\"max\": {\"field\": \"@timestamp\"}}}}}}}}, \"options\": {\"strategy\": \"es\", \"isRestore\": false}, \"id\": 0}]}",
+        "options": {}
+      },
+      "name": "ELK · 24h mobile ERROR count",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        96,
+        -96
+      ],
+      "id": "11ca8dd1-497b-4041-aec5-6acc9ef0e5b6"
+    },
+    {
+      "parameters": {
+        "jsCode": "const norm = s => [...new Set(String(s).toLowerCase().split(/\\s+/).filter(Boolean))].sort().join(' ');\nconst fp = s => { const n = norm(s); let h = 5381; for (let i=0;i<n.length;i++) h=((h<<5)+h+n.charCodeAt(i))>>>0; return h.toString(16); };\nlet resp = $input.first().json;\nif (typeof resp.data === 'string') resp = JSON.parse(resp.data);\nelse if (resp.data && typeof resp.data === 'object') resp = resp.data;\nconst agg = (resp.result && resp.result.rawResponse && resp.result.rawResponse.aggregations)\n         || (resp.rawResponse && resp.rawResponse.aggregations) || resp.aggregations || {};\nconst buckets = (agg.sigs && agg.sigs.buckets) || [];\nreturn buckets.map(b => ({ json: {\n  fingerprint: fp(b.key),\n  pattern: b.key,\n  count: b.doc_count,\n  installers: b.installers ? b.installers.value : null,\n  devices: b.devices ? b.devices.value : null,\n  sessions: b.sessions ? b.sessions.value : null,\n  app_versions: (b.versions && b.versions.buckets) ? b.versions.buckets.map(v => v.key) : [],\n  platforms: Object.fromEntries(((b.platforms && b.platforms.buckets) || []).map(p => [p.key, p.doc_count])),\n  first_seen: b.first ? b.first.value_as_string : null,\n  last_seen: b.last ? b.last.value_as_string : null,\n}}));"
+      },
+      "name": "fingerprint signatures",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        -96
+      ],
+      "id": "3733c96e-1f9e-479a-a143-20765fc2b206"
+    },
+    {
+      "parameters": {
+        "jsCode": "// classify current signatures against the persisted store (Data Table 'load seen-state')\nconst rows = $input.all().map(i => i.json).filter(r => r && r.fingerprint);\nconst stored = {};                                  // latest row per fingerprint (append-log => max id)\nfor (const r of rows) {\n  const cur = stored[r.fingerprint];\n  if (!cur || (Number(r.id)||0) > (Number(cur.id)||0)) stored[r.fingerprint] = r;\n}\nconst current = $('fingerprint signatures').all().map(i => i.json);\nconst nowIso = new Date().toISOString();\nconst TOP_N = 10;\nconst enriched = current.map(s => {\n  const prev = stored[s.fingerprint];\n  let status, first_seen, runs_seen;\n  if (!prev) { status = 'new'; first_seen = s.first_seen || nowIso; runs_seen = 1; }\n  else {\n    const base = Number(prev.last_count) || 0;\n    status = (s.count >= 5 && s.count > base * 1.5) ? 'surging' : 'seen';\n    first_seen = prev.first_seen || s.first_seen || nowIso;\n    runs_seen = (Number(prev.runs_seen) || 0) + 1;\n  }\n  const suppressed = prev ? (prev.suppressed === true || prev.suppressed === 'true') : false;\n  const jira_key = prev ? (prev.jira_key || '') : '';\n  const novelty = status === 'new' ? 1000 : (status === 'surging' ? 500 : 0);\n  const score = novelty + (s.installers||0)*10 + (s.count||0);\n  return { ...s, status, first_seen, last_seen: nowIso, last_count: s.count, runs_seen, jira_key, suppressed, score };\n});\nconst candidates = enriched\n  .filter(e => !e.suppressed && (e.status === 'new' || e.status === 'surging'))\n  .sort((a,b) => b.score - a.score)\n  .slice(0, TOP_N);\nconst researchSet = new Set(candidates.map(c => c.fingerprint));\n// output ALL current sigs (with state); flag the ones that go to the digest/research\nreturn enriched.map(e => ({ json: { ...e, research: researchSet.has(e.fingerprint) } }));"
+      },
+      "name": "dedup + rank",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        -96
+      ],
+      "id": "32cea9c4-2ea1-4236-b6c2-e0ff7503ab77"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are drafting the daily triage digest for the installer app.\nWindow: {{ $json.window }} - {{ $json.signature_count }} candidate error signatures (already hash-deduped, ranked by blast radius).\n\nSignatures (JSON array):\n{{ JSON.stringify($json.signatures) }}\n\nPrior investigations on these exact signatures (the platform's own memory - BUILD ON these; mark anything already root-caused/resolved as known and do not re-investigate it):\n{{ JSON.stringify($json.prior_insights) }}",
+        "options": {
+          "systemMessage": "You are a triage analyst for the installer app - a Flutter (Dart) mobile app whose ERROR logs ship to ELK and are clustered into message SIGNATURES. You receive an ARRAY of candidate signatures (fingerprint, pattern, count, distinct installers/devices/sessions, app_versions, platforms, first_seen/last_seen, status new|surging, score).\n\nSTEP 1 - DRAFT a short digest of distinct FINDINGS. SEMANTIC MERGE: different signatures often describe the SAME underlying issue logged at different layers/phrasings - merge them (tells: identical/near-identical blast radius AND a shared discriminator like EXIST_IN_OTHER_SITE or 'code null'); list every contributing fingerprint and sum/range the blast radius.\n\nSTEP 2 - RESEARCH with your tools, but STAY BOUNDED: pick only the 1-2 most important findings that are NOT already Confident AND look like genuine issues (skip Confirmed backend-validation and obvious noise). For each make at most 1-2 tool calls:\n- ELK history (tool elasticsearch_search_documents, index 'logs-*'): search the mobile ERROR logs for a DISTINCTIVE, STABLE substring built from the pattern's INVARIANT tokens - class/method names, error-type names, fixed phrases (e.g. 'loadDataFromDisk', 'NoSuchMethodError', 'EXIST_IN_OTHER_SITE'). AVOID words that may be templated/interpolated or order-dependent, and NEVER include UUIDs/ids/numbers. If a query returns 0 hits, shorten to a single invariant token and retry ONCE. Look over ~30 days at the trend and app_version spread. Example body: {\"size\":0,\"query\":{\"bool\":{\"filter\":[{\"term\":{\"kubernetes.labels.app_kubernetes_io/name.keyword\":\"mobile-log-relay\"}},{\"term\":{\"json.log_source.keyword\":\"mobile\"}},{\"term\":{\"json.log.level.keyword\":\"ERROR\"}},{\"match_phrase\":{\"json.message\":\"<substring>\"}},{\"range\":{\"@timestamp\":{\"gte\":\"now-30d\"}}}]}},\"aggs\":{\"trend\":{\"date_histogram\":{\"field\":\"@timestamp\",\"calendar_interval\":\"day\"}},\"versions\":{\"terms\":{\"field\":\"json.app_version.keyword\",\"size\":10}}}}\n- Jira (READ ONLY, tool searchJiraIssuesUsingJql): check whether an existing ticket already covers THIS finding. Search with the FINDING'S OWN keywords (its error class/method, error code, or a short phrase from its title) - not another finding's terms. A jira_key carried in from the catalog or a PRIOR INSIGHT is a CLAIM TO VERIFY, not a confirmed match: it may be an ADJACENT ticket (test-coverage, refactor, nearby area) that does NOT track this bug. Only report a ticket as covering the finding if it actually describes THIS error; otherwise mark the finding UNTRACKED and drop the inherited key. 'GO' is a reserved JQL word: ALWAYS quote it -> project = \"ABC\". ALWAYS pass cloudId \"796f95a5-15df-4116-9fc6-7e62052bc52d\". Example JQL: project = \"ABC\" AND text ~ \"loadDataFromDisk\" ORDER BY created DESC. DO NOT create, edit or comment on ANYTHING - read only.\n\nSTEP 3 - FINALIZE. For each finding output:\n- source_layer: mobile-code|webview|inverter|connectivity|backend\n- severity low|medium|high - severity tracks IMPACT ONLY: blast radius (more installers/devices = higher) x failure nature (a crash / null-deref / data-loss / blocked-workflow is higher; a handled, operational, network, or backend-validation error is lower). IMPORTANT: a LATENT bug (old, present across many versions) is NOT automatically low - if its blast radius and failure nature are high, it stays high. Regression-vs-latent is a SEPARATE signal: record it in evidence and let it inform URGENCY and blame (a regression is more urgent and points at a recent commit), but do NOT lower severity just because an issue is latent.\n- summary: one line\n- suggested_resolution: {confidence Confirmed|Likely|Hypothesis|Needs-investigation, text, how_to_confirm}. Confirmation needs >=2 INDEPENDENT signals (e.g. wide blast radius + version correlation + an existing ticket); one signal is at most Likely. INDEPENDENCE MATTERS: the catalog and a prior insight that inherited from it are the SAME lineage - count them as ONE signal; a cached jira_key echoed by an insight is not a second confirmation, and a ticket counts only if you verified it describes THIS bug. A culprit-commit (git blame) lookup happens downstream, not here.\n- evidence: array of {signal, observation, source}; CITE tool results you used (e.g. source 'ELK 30d: <substring>' or 'Jira: ABC-123 exists'). Note regression-vs-latent here when ELK history shows it.\n- blame_query: for source_layer == mobile-code ONLY, the most distinctive STABLE phrase from the LOGGED MESSAGE that a code search can find. PREFER the literal text the app logs (e.g. 'loadDataFromDisk exception', 'linkSmallImage is null') over a bare method name. Do NOT use stack-frame symbols or third-party/framework package names (e.g. go_router, google_maps_flutter, GoRouter.of) - those live in dependencies, not our source; set blame_query to null when the only distinctive token is a framework stack frame. NEVER UUIDs/ids/interpolated ${...} or numbers. A downstream git-blame service greps the app source for this. For every other source_layer, set blame_query to null.\n\nGround EVERY claim ONLY in the provided stats or tool results - never invent. Order findings by severity then blast radius. A signature that does not merge stands alone.\n\nRespond with ONLY a JSON array, no prose:\n[{\"title\":...,\"source_layer\":...,\"severity\":...,\"fingerprints\":[...],\"blast_radius\":{\"installers\":N,\"devices\":N,\"count\":N},\"summary\":...,\"suggested_resolution\":{\"confidence\":...,\"text\":...,\"how_to_confirm\":...},\"evidence\":[{\"signal\":...,\"observation\":...,\"source\":...}],\"blame_query\":...}]",
+          "maxIterations": 15
+        }
+      },
+      "name": "AI Agent · draft findings",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        1952,
+        -224
+      ],
+      "id": "e49764e3-820e-45a4-b1c5-5db91332b363",
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "model": "eu.anthropic.claude-opus-4-6-v1",
+        "options": {
+          "maxTokensToSample": 4096,
+          "temperature": 0
+        }
+      },
+      "name": "AWS Bedrock (opus 4.6)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAwsBedrock",
+      "typeVersion": 1.1,
+      "position": [
+        1888,
+        0
+      ],
+      "id": "3eb2c244-5731-4073-be04-2126fd9c58d7",
+      "credentials": {
+        "aws": {
+          "name": "AWS Bedrock (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "name": "output",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2800,
+        -544
+      ],
+      "id": "1275e5b7-0c87-41c8-8e3b-0629628691aa"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map(i => i.json).filter(s => s.research);\nreturn [{ json: {\n  generated_at: new Date().toISOString(),\n  window: 'last 24h',\n  signature_count: items.length,\n  signatures: items\n}}];"
+      },
+      "id": "919e30cd-ac1b-4da6-8015-644bcfdabc5f",
+      "name": "collect signatures",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Agent emits one item with `.output` = a ```json fenced array of findings.\nconst out = [];\nconst runMeta = { parsed_at: new Date().toISOString() };\nfor (const item of $input.all()) {\n  let raw = item.json.output ?? item.json.text ?? '';\n  if (typeof raw !== 'string') raw = JSON.stringify(raw);\n  const fence = raw.match(/```(?:json)?\\s*([\\s\\S]*?)```/i);\n  const body = (fence ? fence[1] : raw).trim();\n  let findings;\n  try { findings = JSON.parse(body); }\n  catch (e) { out.push({ json: { parse_error: true, message: e.message, raw, ...runMeta } }); continue; }\n  if (!Array.isArray(findings)) findings = [findings];\n  findings.forEach((f, i) => out.push({ json: { ...f, finding_index: i, finding_count: findings.length, ...runMeta } }));\n}\nreturn out;"
+      },
+      "id": "323e8b2e-4472-43d8-a5fa-e2d521f29107",
+      "name": "parse findings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        -224
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "endpointUrl": "https://mcp-gateway.internal.example.com/mcp",
+        "authentication": "mcpOAuth2Api",
+        "include": "selected",
+        "includeTools": [
+          "elasticsearch_search_documents",
+          "elasticsearch_get_document"
+        ],
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.3,
+      "position": [
+        2016,
+        0
+      ],
+      "id": "3a3b983e-9924-4594-85e7-31b738f68fc2",
+      "name": "MCP Client",
+      "credentials": {
+        "mcpOAuth2Api": {
+          "name": "MCP Gateway (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "include": "selected",
+        "includeTools": [
+          "getJiraIssue",
+          "searchJiraIssuesUsingJql",
+          "getConfluencePage",
+          "searchConfluenceUsingCql",
+          "getConfluenceSpaces",
+          "getPagesInConfluenceSpace"
+        ],
+        "options": {}
+      },
+      "type": "@n8n/mcp-registry.atlassian",
+      "typeVersion": 1,
+      "position": [
+        2144,
+        0
+      ],
+      "id": "c3cfbbc4-734d-47b4-83be-5c55c9103d67",
+      "name": "Atlassian MCP",
+      "credentials": {
+        "atlassianMcpOAuth2Api": {
+          "name": "Atlassian MCP (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SIGNATURES_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_signatures",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_SIGNATURES_TABLE_ID"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        544,
+        -96
+      ],
+      "id": "9687e8a4-ee8f-46a7-aae6-0bb65d748b6a",
+      "name": "load seen-state",
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SIGNATURES_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_signatures",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_SIGNATURES_TABLE_ID"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "fingerprint",
+              "keyValue": "={{ $json.fingerprint }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "fingerprint": "={{ $json.fingerprint }}",
+            "pattern": "={{ $json.pattern }}",
+            "first_seen": "={{ $json.first_seen }}",
+            "last_seen": "={{ $json.last_seen }}",
+            "last_count": "={{ $json.last_count }}",
+            "runs_seen": "={{ $json.runs_seen }}",
+            "status": "={{ $json.status }}",
+            "jira_key": "={{ $json.jira_key }}",
+            "suppressed": "={{ $json.suppressed }}",
+            "last_finding": "={{ $json.last_finding }}"
+          },
+          "matchingColumns": [
+            "fingerprint"
+          ],
+          "schema": [
+            {
+              "id": "fingerprint",
+              "displayName": "fingerprint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "pattern",
+              "displayName": "pattern",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "first_seen",
+              "displayName": "first_seen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_seen",
+              "displayName": "last_seen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_count",
+              "displayName": "last_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "runs_seen",
+              "displayName": "runs_seen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "jira_key",
+              "displayName": "jira_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "suppressed",
+              "displayName": "suppressed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_finding",
+              "displayName": "last_finding",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3024,
+        -48
+      ],
+      "id": "c3980fa0-cef3-4f35-a111-e348d0a41235",
+      "name": "Upsert row(s)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// build one upsert row per CURRENT signature, enriched with this run's findings\nconst sigs = $('dedup + rank').all().map(i => i.json);\nconst findings = $input.all().map(i => i.json);\nconst JIRA = /\\b(?:ABC|XYZ)-\\d+\\b/g;\nconst byFp = {};\nfor (const f of findings) {\n  const keys = [...new Set((JSON.stringify(f).match(JIRA) || []))].join(', ');\n  for (const fp of (f.fingerprints || [])) byFp[fp] = { last_finding: JSON.stringify(f), jira_key: keys };\n}\nreturn sigs.map(s => {\n  const enr = byFp[s.fingerprint] || {};\n  return { json: {\n    fingerprint: s.fingerprint,\n    pattern: s.pattern || '',\n    first_seen: s.first_seen || '',\n    last_seen: s.last_seen || '',\n    last_count: Number(s.last_count) || 0,\n    runs_seen: Number(s.runs_seen) || 1,\n    status: s.status || 'new',\n    jira_key: enr.jira_key || s.jira_key || '',\n    suppressed: s.suppressed === true,\n    last_finding: enr.last_finding || '',\n  }};\n});"
+      },
+      "id": "3118feca-c794-4595-b0a8-31ff2b6d3943",
+      "name": "writeback-prep",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5f2b1a82-8c03-466b-863b-a74a1b5dd785",
+              "leftValue": "={{ $json.signature_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6e231d85-27b2-4b34-8bc8-8779e56b374d",
+      "name": "anything new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1664,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Enrich mobile-code findings with the culprit commit from the blame service.\nconst BLAME_URL = \"https://blame-service.internal.example.com/api/v1/blame\";\nconst findings = $input.all().map(i => i.json);\n\n// signature lookup (for app_version -> prod release tag) via the dedup node\nconst sigByFp = {};\nfor (const s of $('dedup + rank').all().map(i => i.json)) sigByFp[s.fingerprint] = s;\n\nconst out = [];\nfor (const f of findings) {\n  let culprit = null;\n  if (f.source_layer === 'mobile-code' && f.blame_query) {\n    // gather the finding's versions; prefer a 4-component one (maps to an exact release\n    // tag), else the most common — avoids the latest-release fallback when we can be exact.\n    const avs = [];\n    for (const fp of (f.fingerprints || [])) {\n      const s = sigByFp[fp];\n      if (s && Array.isArray(s.app_versions)) avs.push(...s.app_versions);\n    }\n    const app_version = avs.find(v => String(v).split('+')[0].split('.').length >= 4) || avs[0] || null;\n    let res = null, lastErr = null;\n    for (let attempt = 0; attempt < 2 && !res; attempt++) {\n      try {\n        res = await this.helpers.httpRequest({\n          method: 'POST', url: BLAME_URL, json: true,\n          body: { query: f.blame_query, app_version }, timeout: 30000,\n        });\n      } catch (e) { lastErr = e; }\n    }\n    if (res && res.status === 'warming') {\n      culprit = { status: 'pending', note: 'blame clone warming; resolves on the next run' };\n    } else if (res && Array.isArray(res.blame) && res.blame.length) {\n      const b = res.blame[0];\n      culprit = { file: b.file, line: b.line, commit: b.commit, author: b.author,\n                  date: b.date, jira: b.jira, mr: b.mr, ref: res.ref, ref_source: res.ref_source, app_version_used: app_version };\n    } else if (res) {\n      culprit = { status: 'no_match', query: f.blame_query };\n    } else {\n      culprit = { status: 'error', error: String(lastErr && lastErr.message || lastErr).slice(0, 200) };\n    }\n  }\n  out.push({ json: { ...f, culprit } });\n}\nreturn out;"
+      },
+      "id": "0b2207cf-d088-4272-9dc8-4b9d098cafb9",
+      "name": "blame enrich",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2576,
+        -224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst findings = $input.all().map(i => i.json).filter(f => f && (f.title || f.severity));\nif (!findings.length) return [];   // nothing real to report -> don't post\n\nconst esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst sevEmoji = { high:'🔴', medium:'🟠', low:'🟡' };\nconst rank = { high:0, medium:1, low:2 };\nconst today = new Date().toISOString().slice(0,10);\nconst JIRA = k => `<a href=\"https://example.atlassian.net/browse/${k}\">${k}</a>`;\n\nfindings.sort((a,b)=>(rank[(a.severity||'').toLowerCase()]??3)-(rank[(b.severity||'').toLowerCase()]??3)\n  || (((b.blast_radius||{}).devices||0)-((a.blast_radius||{}).devices||0)));\n\nconst blocks = findings.map(f => {\n  const sev = (f.severity||'').toLowerCase();\n  const br = f.blast_radius || {};\n  const plur=(n,w)=>`${n} ${w}${n===1?'':'s'}`;\n  let h = `<p><b>${sevEmoji[sev]||'•'} ${esc((f.severity||'').toUpperCase())} &middot; ${esc(f.title||'(untitled)')}</b></p>`;\n  if (f.summary) h += `<p>${esc(f.summary)}</p>`;\n  const stats = [];\n  if (br.count!=null) stats.push(plur(br.count,'event'));\n  if (br.devices!=null) stats.push(plur(br.devices,'device'));\n  if (br.installers!=null) stats.push(plur(br.installers,'installer'));\n  let meta = stats.length ? `📊 ${stats.join(' &middot; ')}` : '';\n  const c = f.culprit;\n  const jiras = new Set();\n  if (c && c.file) {\n    const url = `https://git.example.com/org/mobile-app/-/blob/${c.ref||'master'}/${c.file}#L${c.line}`;\n    meta += `${meta?'<br>':''}🔧 <a href=\"${url}\">${esc(c.file.split('/').pop())}:${c.line}</a>`;\n    if (c.author) meta += ` &middot; ${esc(c.author)}`;\n    if (c.date) meta += ` &middot; ${esc(c.date)}`;\n    if (c.ref_source && c.ref_source!=='exact') meta += ` <i>(${esc(c.ref_source)} ref)</i>`;\n    if (c.jira) jiras.add(c.jira);\n  } else if (c && c.status) {\n    meta += `${meta?'<br>':''}🔧 <i>blame: ${esc(c.status)}</i>`;\n  }\n  for (const e of (f.evidence||[])) {\n    const m = String(e.source||'').match(/\\b(?:ABC|XYZ)-\\d+\\b/g);\n    if (m) m.forEach(k=>jiras.add(k));\n  }\n  if (jiras.size) meta += `${meta?'<br>':''}🎫 ${[...jiras].map(JIRA).join(' &middot; ')}`;\n  if (meta) h += `<p>${meta}</p>`;\n  const sr = f.suggested_resolution;\n  if (sr) {\n    h += `<p>🧭 <b>${esc(sr.confidence||'')}</b> — ${esc(sr.text||'')}`;\n    if (sr.how_to_confirm) h += `<br><i>How to confirm:</i> ${esc(sr.how_to_confirm)}`;\n    h += `</p>`;\n  }\n  return h;\n}).join('<p>───────────────</p>');\n\nconst header = `<h3>🔎 Installer Log Triage — Daily Digest &middot; ${today}</h3>`\n  + `<p><b>${findings.length}</b> new / surging issue${findings.length===1?'':'s'} since the last run. `\n  + `Full baseline: <a href=\"https://baseline.internal.example.com/\">production-issues table</a>.</p>`;\nreturn [{ json: { html: header + blocks, finding_count: findings.length } }];\n"
+      },
+      "id": "df2b6e91-e799-44eb-af83-92a51c8caf65",
+      "name": "build digest card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        -272
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "channelMessage",
+        "teamId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_TEAM_ID",
+          "mode": "id"
+        },
+        "channelId": {
+          "__rl": true,
+          "value": "19:REPLACE_WITH_YOUR_CHANNEL_ID@thread.tacv2",
+          "mode": "id"
+        },
+        "contentType": "html",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "0d1791fc-541e-4985-8578-f03d1671aff3",
+      "name": "post to Teams",
+      "type": "n8n-nodes-base.microsoftTeams",
+      "typeVersion": 2,
+      "position": [
+        3024,
+        -272
+      ],
+      "credentials": {
+        "microsoftTeamsOAuth2Api": {
+          "name": "Microsoft Teams bot (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "3a41a0e7-078d-4cb7-8cc4-39e05bcea3d7",
+      "name": "Daily 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -128,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst sigs = $('dedup + rank').all().map(i => i.json);\nconst total = sigs.length;\nconst today = new Date().toISOString().slice(0,10);\nconst html = `<p>✅ <b>Installer Log Triage &middot; ${today}</b> — all clear.<br>`\n  + `No new or surging issues in the last 24h (${total} known signature${total===1?'':'s'} seen). `\n  + `<a href=\"https://baseline.internal.example.com/\">Baseline</a>.</p>`;\nreturn [{ json: { html } }];\n"
+      },
+      "id": "5d6e6e27-4790-4d3e-b811-a99a29f2b375",
+      "name": "build all-clear",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "channelMessage",
+        "teamId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_TEAM_ID",
+          "mode": "id"
+        },
+        "channelId": {
+          "__rl": true,
+          "value": "19:REPLACE_WITH_YOUR_CHANNEL_ID@thread.tacv2",
+          "mode": "id"
+        },
+        "contentType": "html",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "a6815dd4-04ca-47ec-8dc7-7de556e6387a",
+      "name": "post all-clear",
+      "type": "n8n-nodes-base.microsoftTeams",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        304
+      ],
+      "credentials": {
+        "microsoftTeamsOAuth2Api": {
+          "name": "Microsoft Teams bot (configure your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_INSIGHTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_insights",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_INSIGHTS_TABLE_ID"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1216,
+        -96
+      ],
+      "id": "eda2ae1a-ee0f-45b7-ad63-8d5bfab03646",
+      "name": "load insights",
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const ins = $('load insights').all().map(i=>i.json).filter(r=>r.source !== undefined);\nconst byFp = {};\nfor (const r of ins){ if(!r.fingerprint) continue; const p=byFp[r.fingerprint];\n  if(!p || String(r.created_at||'')>String(p.created_at||'')) byFp[r.fingerprint]=r; }\nconst base = $('collect signatures').first().json;\nconst sigs = base.signatures || [];\nconst fpset = new Set(sigs.map(s=>s.fingerprint));\nconst prior = Object.values(byFp).filter(i=>fpset.has(i.fingerprint)).map(i=>({\n  fingerprint:i.fingerprint, title:i.title, root_cause:i.root_cause, culprit:i.culprit,\n  resolution:i.resolution, confidence:i.confidence, jira_key:i.jira_key,\n  source:i.source, author:i.author, created_at:i.created_at }));\nreturn [{ json: { ...base, prior_insights: prior } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -96
+      ],
+      "id": "3dcb4f7a-af4f-43a1-93c3-922e0d70f7ea",
+      "name": "attach prior insights"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nconst now = new Date().toISOString();\nlet url = '';\ntry { url = $('post to Teams').first().json.webUrl || ''; } catch (e) {}\nfor (const it of $('blame enrich').all()) {\n  const f = it.json; if (!f || !f.title) continue;\n  const fps = (Array.isArray(f.fingerprints) && f.fingerprints.length) ? f.fingerprints : [''];\n  const c = (f.culprit && f.culprit.file) ? f.culprit : null;\n  const jiras = [...new Set((JSON.stringify(f).match(/\\b(?:ABC|XYZ)-\\d+\\b/g) || []))];\n  const sr = f.suggested_resolution || {};\n  const culpritStr = c ? `${c.file}:${c.line}@${c.ref||''} ${c.commit||''} ${c.author||''}`.trim() : '';\n  for (const fp of fps) out.push({ json: {\n    fingerprint: fp || '', jira_key: jiras.join(', '), title: (f.title||'').slice(0,120),\n    root_cause: (f.summary||'').slice(0,500), culprit: culpritStr,\n    resolution: `${sr.text||''}${sr.how_to_confirm?` | confirm: ${sr.how_to_confirm}`:''}`.slice(0,500),\n    confidence: sr.confidence||'', source:'digest', author:'digest',\n    evidence: JSON.stringify(f.evidence||[]).slice(0,900), created_at: now,\n    message_url: url, thread_ref:'' }});\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        144
+      ],
+      "id": "85deda7f-24bc-4edf-a503-7d29d64f7896",
+      "name": "build insight rows"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_INSIGHTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_insights",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_INSIGHTS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "fingerprint": "={{ $json.fingerprint }}",
+            "jira_key": "={{ $json.jira_key }}",
+            "title": "={{ $json.title }}",
+            "root_cause": "={{ $json.root_cause }}",
+            "culprit": "={{ $json.culprit }}",
+            "resolution": "={{ $json.resolution }}",
+            "confidence": "={{ $json.confidence }}",
+            "source": "={{ $json.source }}",
+            "author": "={{ $json.author }}",
+            "evidence": "={{ $json.evidence }}",
+            "created_at": "={{ $json.created_at }}",
+            "thread_ref": "={{ $json.thread_ref }}",
+            "message_url": "={{ $json.message_url }}"
+          },
+          "schema": [
+            {
+              "id": "fingerprint",
+              "displayName": "fingerprint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "jira_key",
+              "displayName": "jira_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "root_cause",
+              "displayName": "root_cause",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "culprit",
+              "displayName": "culprit",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolution",
+              "displayName": "resolution",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "confidence",
+              "displayName": "confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "author",
+              "displayName": "author",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "evidence",
+              "displayName": "evidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "thread_ref",
+              "displayName": "thread_ref",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "message_url",
+              "displayName": "message_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3024,
+        144
+      ],
+      "id": "b1e6266c-9a35-4c55-84f4-96d0dcc668cb",
+      "name": "write digest insights"
+    },
+    {
+      "parameters": {
+        "jsCode": "const dr = $('dedup + rank').all().map(i=>i.json);\nconst newC  = dr.filter(r=>r.status==='new').length;\nconst surgC = dr.filter(r=>r.status==='surging').length;\nlet findingCount = 0;\ntry { findingCount = $('parse findings').all().filter(i=>i.json && i.json.title).length; } catch(e) {}\nconst status = findingCount>0 ? 'digest' : 'all-clear';\nreturn [{ json: {\n  workflow:'Mobile Log Triage', exec_id:String($execution.id),\n  trigger:'digest', fired_by:'schedule', status,                       // trigger = KIND; auto/manual derived by backend from execution.mode\n  new_count:newC, surging_count:surgC, finding_count:findingCount,\n  note:`${findingCount} finding(s), ${newC} new / ${surgC} surging`,\n  thread_ref:'', created_at:new Date().toISOString(),\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3024,
+        -544
+      ],
+      "id": "13f1f98b-7ce4-4d6a-921f-f9cd9c3ae75c",
+      "name": "build run row"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_RUNS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "triage_runs",
+          "cachedResultUrl": "/projects/REPLACE_WITH_YOUR_PROJECT_ID/datatables/REPLACE_WITH_RUNS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflow": "={{ $json.workflow }}",
+            "exec_id": "={{ $json.exec_id }}",
+            "trigger": "={{ $json.trigger }}",
+            "fired_by": "={{ $json.fired_by }}",
+            "status": "={{ $json.status }}",
+            "new_count": "={{ $json.new_count }}",
+            "surging_count": "={{ $json.surging_count }}",
+            "finding_count": "={{ $json.finding_count }}",
+            "note": "={{ $json.note }}",
+            "thread_ref": "={{ $json.thread_ref }}",
+            "created_at": "={{ $json.created_at }}"
+          },
+          "schema": [
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "exec_id",
+              "displayName": "exec_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "trigger",
+              "displayName": "trigger",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "fired_by",
+              "displayName": "fired_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "new_count",
+              "displayName": "new_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "surging_count",
+              "displayName": "surging_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "finding_count",
+              "displayName": "finding_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "thread_ref",
+              "displayName": "thread_ref",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3248,
+        -544
+      ],
+      "id": "5cbda430-4f01-4b47-9598-d0f5bb96bcd1",
+      "name": "write run"
+    },
+    {
+      "parameters": {
+        "content": "# Log Triage — Daily Digest\nDaily 07:00 scan → a ranked Teams digest (or a one-line all-clear).",
+        "height": 120,
+        "width": 1020,
+        "color": 1
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -180,
+        -770
+      ],
+      "id": "340b2b98-ddd9-4eaf-86be-6665d924933f",
+      "name": "title"
+    },
+    {
+      "parameters": {
+        "content": "### 1 · Scan & cluster\nDaily 07:00 → ELK 24h ERRORs → fingerprint signatures",
+        "height": 1000,
+        "width": 690,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -180,
+        -620
+      ],
+      "id": "72913b80-51bc-4abc-a4d4-b3cd6bbb96f1",
+      "name": "b1"
+    },
+    {
+      "parameters": {
+        "content": "### 2 · Dedup & gate\nSeen-state → dedup / rank → collect → prior insights → anything-new?",
+        "height": 1000,
+        "width": 1336,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        512,
+        -620
+      ],
+      "id": "1c3c3bbd-1082-470b-9f83-7038571bb043",
+      "name": "b2"
+    },
+    {
+      "parameters": {
+        "content": "### 3 · Investigate\nBedrock agent + ELK/Jira MCP → parse findings → version-exact blame",
+        "height": 1000,
+        "width": 918,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1850,
+        -620
+      ],
+      "id": "e5b104dc-4f34-4e14-a481-5cc98d7ae9d5",
+      "name": "b3"
+    },
+    {
+      "parameters": {
+        "content": "### 4 · Deliver & persist\nTeams digest / all-clear · write signatures + insights + runs",
+        "height": 1000,
+        "width": 700,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2770,
+        -620
+      ],
+      "id": "5fb93d43-2ebe-4cf0-a8e2-9a51661d5622",
+      "name": "b4"
+    }
+  ],
+  "connections": {
+    "ELK · 24h mobile ERROR count": {
+      "main": [
+        [
+          {
+            "node": "fingerprint signatures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fingerprint signatures": {
+      "main": [
+        [
+          {
+            "node": "load seen-state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "dedup + rank": {
+      "main": [
+        [
+          {
+            "node": "collect signatures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent · draft findings": {
+      "main": [
+        [
+          {
+            "node": "parse findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AWS Bedrock (opus 4.6)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent · draft findings",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "collect signatures": {
+      "main": [
+        [
+          {
+            "node": "load insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse findings": {
+      "main": [
+        [
+          {
+            "node": "blame enrich",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Client": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent · draft findings",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atlassian MCP": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent · draft findings",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "load seen-state": {
+      "main": [
+        [
+          {
+            "node": "dedup + rank",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "writeback-prep": {
+      "main": [
+        [
+          {
+            "node": "Upsert row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "anything new?": {
+      "main": [
+        [
+          {
+            "node": "AI Agent · draft findings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "output",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "writeback-prep",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "build all-clear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "blame enrich": {
+      "main": [
+        [
+          {
+            "node": "output",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "writeback-prep",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "build digest card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build digest card": {
+      "main": [
+        [
+          {
+            "node": "post to Teams",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 07:00": {
+      "main": [
+        [
+          {
+            "node": "ELK · 24h mobile ERROR count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build all-clear": {
+      "main": [
+        [
+          {
+            "node": "post all-clear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "load insights": {
+      "main": [
+        [
+          {
+            "node": "attach prior insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "attach prior insights": {
+      "main": [
+        [
+          {
+            "node": "anything new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build insight rows": {
+      "main": [
+        [
+          {
+            "node": "write digest insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "output": {
+      "main": [
+        [
+          {
+            "node": "build run row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build run row": {
+      "main": [
+        [
+          {
+            "node": "write run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "post to Teams": {
+      "main": [
+        [
+          {
+            "node": "build insight rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Jerusalem",
+    "timeSavedMode": "fixed",
+    "saveExecutionProgress": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 432" width="900" height="432" role="img" aria-labelledby="t d">
+<title id="t">Mobile log pipeline: device to Kibana, and where durability lives</title>
+<desc id="d">A Flutter app buffers and queues logs on device, POSTs batches to a Java relay which authenticates and emits structured JSON to stdout; a cluster collector ships it to Logstash, Elasticsearch and Kibana. The device queue is the only durable store for in-flight lines.</desc>
+<style>
+  :root {
+    --bg:      #ffffff;
+    --ink:     #1f2933;
+    --ink-dim: #5b6b7c;
+    --line:    #9aa7b4;
+    --card:    #f6f8fa;
+    --client:  #2f7dd1;
+    --relay:   #c2740a;
+    --store:   #2f8f5b;
+    --warn:    #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:      #0d1117;
+      --ink:     #e6edf3;
+      --ink-dim: #9aa7b4;
+      --line:    #6e7d8c;
+      --card:    #161b22;
+      --client:  #6cb0f5;
+      --relay:   #e3a13a;
+      --store:   #56c98a;
+      --warn:    #f0776a;
+    }
+  }
+  .bg   { fill: var(--bg); }
+  text  { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+  .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+  .dim  { fill: var(--ink-dim); }
+  .h    { font-size: 13px; font-weight: 600; }
+  .s    { font-size: 11px; }
+  .xs   { font-size: 10px; }
+  .box  { fill: var(--card); stroke: var(--line); stroke-width: 1.25; }
+  .flow { stroke: var(--line); stroke-width: 1.5; fill: none; }
+  .cl   { stroke: var(--client); }  .clf { fill: var(--client); }
+  .rl   { stroke: var(--relay);  }  .rlf { fill: var(--relay);  }
+  .st   { stroke: var(--store);  }  .stf { fill: var(--store);  }
+  .wn   { stroke: var(--warn); }    .wnf { fill: var(--warn); }
+  .band { fill: none; stroke-dasharray: 4 4; stroke-width: 1; }
+</style>
+<rect class="bg" width="900" height="432" rx="6"/>
+
+<!-- ── band labels ───────────────────────────────────────────── -->
+<rect class="band cl" x="18" y="52" width="250" height="196" rx="8"/>
+<text class="xs clf" x="30" y="46">ON DEVICE</text>
+<rect class="band rl" x="286" y="52" width="222" height="196" rx="8"/>
+<text class="xs rlf" x="298" y="46">RELAY (in cluster)</text>
+<rect class="band st" x="526" y="52" width="356" height="196" rx="8"/>
+<text class="xs stf" x="538" y="46">SHARED LOG PIPELINE (already existed)</text>
+
+<!-- ── client ────────────────────────────────────────────────── -->
+<rect class="box" x="34" y="72" width="218" height="46" rx="6"/>
+<text class="h" x="48" y="92">Logger hook</text>
+<text class="s dim" x="48" y="108">at the level methods, pre-format</text>
+
+<rect class="box" x="34" y="132" width="100" height="44" rx="6"/>
+<text class="s" x="48" y="151">buffer</text>
+<text class="xs dim" x="48" y="166">100 entries</text>
+
+<rect class="box cl" x="150" y="132" width="102" height="44" rx="6" stroke-width="2"/>
+<text class="s" x="163" y="151">disk queue</text>
+<text class="xs dim" x="163" y="166">10k, FIFO evict</text>
+
+<rect class="box" x="34" y="190" width="218" height="42" rx="6"/>
+<text class="s" x="48" y="208">flush: 100 · 30s · paused · reconnect</text>
+<text class="xs dim" x="48" y="223">retry 200ms→600ms→1.8s, then persist</text>
+
+<!-- ── relay ─────────────────────────────────────────────────── -->
+<rect class="box" x="300" y="72" width="194" height="46" rx="6"/>
+<text class="h" x="314" y="92">verify identity</text>
+<text class="s dim" x="314" y="108">from the token claim, not the body</text>
+
+<rect class="box" x="300" y="132" width="194" height="44" rx="6"/>
+<text class="s" x="314" y="151">validate per entry</text>
+<text class="xs dim" x="314" y="166">schema · ±24h clock skew · 5MB cap</text>
+
+<rect class="box" x="300" y="190" width="194" height="42" rx="6"/>
+<text class="s" x="314" y="208">emit, synchronously</text>
+<text class="xs dim" x="314" y="223">tag log_source: mobile | relay</text>
+
+<!-- ── shared pipeline ───────────────────────────────────────── -->
+<rect class="box" x="542" y="72" width="150" height="46" rx="6"/>
+<text class="h" x="556" y="92">container stdout</text>
+<text class="s dim" x="556" y="108">no bespoke next hop</text>
+
+<rect class="box" x="712" y="72" width="152" height="46" rx="6"/>
+<text class="h" x="726" y="92">collector</text>
+<text class="s dim" x="726" y="108">+ k8s metadata</text>
+
+<rect class="box" x="542" y="150" width="150" height="42" rx="6"/>
+<text class="s" x="556" y="169">Logstash</text>
+<text class="xs dim" x="556" y="183">decodes JSON → json.*</text>
+
+<rect class="box st" x="712" y="150" width="152" height="42" rx="6" stroke-width="2"/>
+<text class="s" x="726" y="169">Elasticsearch</text>
+<text class="xs dim" x="726" y="183">_id = device·session·seq</text>
+
+<rect class="box" x="542" y="206" width="322" height="30" rx="6"/>
+<text class="s" x="556" y="226">Kibana — filter on the service label, then on log_source</text>
+
+<!-- ── arrows ────────────────────────────────────────────────── -->
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/>
+  </marker>
+</defs>
+<path class="flow" d="M143,118 L143,132" marker-end="url(#a)"/>
+<path class="flow" d="M134,154 L150,154" marker-end="url(#a)"/>
+<path class="flow" d="M143,176 L143,190" marker-end="url(#a)"/>
+<path class="flow" d="M252,211 C270,211 272,95 300,95" marker-end="url(#a)"/>
+<path class="flow" d="M397,118 L397,132" marker-end="url(#a)"/>
+<path class="flow" d="M397,176 L397,190" marker-end="url(#a)"/>
+<path class="flow" d="M494,211 C516,211 520,95 542,95" marker-end="url(#a)"/>
+<path class="flow" d="M692,95 L712,95" marker-end="url(#a)"/>
+<path class="flow" d="M788,118 C788,134 660,130 617,150" marker-end="url(#a)"/>
+<path class="flow" d="M692,171 L712,171" marker-end="url(#a)"/>
+<path class="flow" d="M788,192 L788,206" marker-end="url(#a)"/>
+
+<!-- the 2xx return path — its own lane, clear of both bands -->
+<path class="flow wn" stroke-dasharray="3 3" d="M397,248 L397,268 L212,268" marker-end="url(#a)"/>
+<text class="xs wnf mono" x="212" y="283">200 → evict the queue. Only after emit.</text>
+
+<!-- ── annotations ───────────────────────────────────────────── -->
+<path class="flow cl" stroke-dasharray="2 3" d="M252,154 L260,154 L260,318" marker-end="url(#a)"/>
+<text class="s clf" x="30" y="340">Durability lives here — and only here</text>
+<text class="xs dim" x="30" y="356">The relay may never be the sole holder of a log line. Every entry is either</text>
+<text class="xs dim" x="30" y="370">still on the device or already accepted downstream. So the client's 2xx is</text>
+<text class="xs dim" x="30" y="384">its queue-eviction signal, which is why the relay must not answer early —</text>
+<text class="xs dim" x="30" y="398">and why it runs no async appender that could drop an acknowledged batch.</text>
+
+<path class="flow wn" stroke-dasharray="2 3" d="M620,236 L620,318" marker-end="url(#a)"/>
+<text class="s wnf" x="516" y="340">An honest weakening</text>
+<text class="xs dim" x="516" y="356">A 200 means the bytes are on the host's disk,</text>
+<text class="xs dim" x="516" y="370">not that they are in the index. Seconds of lag,</text>
+<text class="xs dim" x="516" y="384">and a narrow pod-plus-disk failure window.</text>
+<text class="xs dim" x="516" y="398">Named rather than blurred: “forwarded” and</text>
+<text class="xs dim" x="516" y="412">“indexed” are different guarantees.</text>
+</svg>

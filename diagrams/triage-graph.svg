@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 486" width="900" height="486" role="img" aria-labelledby="t d">
+<title id="t">The daily triage graph: four stages, and the funnel through them</title>
+<desc id="d">A scheduled workflow pulls 24 hours of errors, clusters them engine-side into signatures, deduplicates against durable seen-state, ranks and investigates the survivors in a single batched model call, blames culprit commits, and posts a ranked digest while writing back three stores.</desc>
+<style>
+  :root {
+    --bg:#ffffff; --ink:#1f2933; --ink-dim:#5b6b7c; --line:#9aa7b4; --card:#f6f8fa;
+    --s1:#2f7dd1; --s2:#8a5cd6; --s3:#c2740a; --s4:#2f8f5b; --warn:#c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0d1117; --ink:#e6edf3; --ink-dim:#9aa7b4; --line:#6e7d8c; --card:#161b22;
+      --s1:#6cb0f5; --s2:#b18cf0; --s3:#e3a13a; --s4:#56c98a; --warn:#f0776a;
+    }
+  }
+  .bg{fill:var(--bg);}
+  text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:var(--ink);}
+  .mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;}
+  .dim{fill:var(--ink-dim);}
+  .h{font-size:12.5px;font-weight:600;} .s{font-size:11px;} .xs{font-size:10px;}
+  .num{font-size:19px;font-weight:700;}
+  .box{fill:var(--card);stroke:var(--line);stroke-width:1.25;}
+  .flow{stroke:var(--line);stroke-width:1.5;fill:none;}
+  .band{fill:none;stroke-dasharray:4 4;stroke-width:1;}
+  .b1{stroke:var(--s1);} .f1{fill:var(--s1);}
+  .b2{stroke:var(--s2);} .f2{fill:var(--s2);}
+  .b3{stroke:var(--s3);} .f3{fill:var(--s3);}
+  .b4{stroke:var(--s4);} .f4{fill:var(--s4);}
+  .wn{stroke:var(--warn);} .wnf{fill:var(--warn);}
+</style>
+<rect class="bg" width="900" height="486" rx="6"/>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/>
+  </marker>
+  <marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="var(--warn)"/>
+  </marker>
+</defs>
+
+<!-- ── stage bands ───────────────────────────────────────────── -->
+<rect class="band b1" x="16" y="40" width="200" height="192" rx="8"/>
+<text class="xs f1" x="26" y="34">1 · SCAN &amp; CLUSTER</text>
+<rect class="band b2" x="232" y="40" width="196" height="192" rx="8"/>
+<text class="xs f2" x="242" y="34">2 · DEDUP &amp; GATE</text>
+<rect class="band b3" x="444" y="40" width="228" height="192" rx="8"/>
+<text class="xs f3" x="454" y="34">3 · INVESTIGATE</text>
+<rect class="band b4" x="688" y="40" width="196" height="192" rx="8"/>
+<text class="xs f4" x="698" y="34">4 · DELIVER &amp; PERSIST</text>
+
+<!-- ── stage 1 ───────────────────────────────────────────────── -->
+<rect class="box" x="30" y="56" width="172" height="40" rx="6"/>
+<text class="s" x="42" y="73">schedule · daily 07:00</text>
+<text class="xs dim" x="42" y="87">window = last 24h</text>
+
+<rect class="box" x="30" y="106" width="172" height="52" rx="6"/>
+<text class="h" x="42" y="124">cluster, engine-side</text>
+<text class="xs dim mono" x="42" y="138">categorize_text, size: 0</text>
+<text class="xs dim" x="42" y="151">no documents fetched</text>
+
+<rect class="box" x="30" y="168" width="172" height="48" rx="6"/>
+<text class="s" x="42" y="186">fingerprint</text>
+<text class="xs dim" x="42" y="200">normalize → sorted-unique tokens</text>
+<text class="xs dim" x="42" y="212">→ djb2, not the raw pattern</text>
+
+<!-- ── stage 2 ───────────────────────────────────────────────── -->
+<rect class="box" x="246" y="56" width="168" height="40" rx="6"/>
+<text class="s" x="258" y="73">load seen-state</text>
+<text class="xs dim mono" x="258" y="87">triage_signatures</text>
+
+<rect class="box b2" x="246" y="106" width="168" height="52" rx="6" stroke-width="2"/>
+<text class="h" x="258" y="124">the dedup gate</text>
+<text class="xs dim" x="258" y="138">seen &amp; not surging → stop</text>
+<text class="xs dim" x="258" y="151">suppressed → stop, always</text>
+
+<rect class="box" x="246" y="168" width="168" height="48" rx="6"/>
+<text class="s" x="258" y="186">rank, take top ~10</text>
+<text class="xs dim" x="258" y="200">novelty × volume × severity</text>
+<text class="xs dim" x="258" y="212">bounds cost per run</text>
+
+<!-- ── stage 3 ───────────────────────────────────────────────── -->
+<rect class="box b3" x="458" y="56" width="200" height="52" rx="6" stroke-width="2"/>
+<text class="h" x="470" y="74">one batched model call</text>
+<text class="xs dim" x="470" y="88">all signatures in one context</text>
+<text class="xs dim" x="470" y="101">→ it merges shared root causes</text>
+
+<rect class="box" x="458" y="118" width="200" height="40" rx="6"/>
+<text class="s" x="470" y="135">tools: log history · issues</text>
+<text class="xs dim" x="470" y="149">pre-commit the verification first</text>
+
+<rect class="box" x="458" y="168" width="200" height="48" rx="6"/>
+<text class="s" x="470" y="186">blame — if plausibly code</text>
+<text class="xs dim" x="470" y="200">deterministic call at the shipped</text>
+<text class="xs dim" x="470" y="212">tag, not an agent tool</text>
+
+<!-- ── stage 4 ───────────────────────────────────────────────── -->
+<rect class="box" x="702" y="56" width="168" height="52" rx="6"/>
+<text class="h" x="714" y="74">digest → chat</text>
+<text class="xs dim" x="714" y="88">graded, with how-to-confirm</text>
+<text class="xs dim" x="714" y="101">quiet day → one-line all-clear</text>
+
+<rect class="box" x="702" y="118" width="168" height="98" rx="6"/>
+<text class="s" x="714" y="136">write back</text>
+<text class="xs dim mono" x="714" y="153">triage_signatures</text>
+<text class="xs dim" x="722" y="166">upsert; carry state forward</text>
+<text class="xs dim mono" x="714" y="182">triage_insights</text>
+<text class="xs dim" x="722" y="195">append (never upsert)</text>
+<text class="xs dim mono" x="714" y="211">triage_runs</text>
+
+<!-- ── flow ──────────────────────────────────────────────────── -->
+<path class="flow" d="M116,96 L116,106" marker-end="url(#a)"/>
+<path class="flow" d="M116,158 L116,168" marker-end="url(#a)"/>
+<path class="flow" d="M202,192 C220,192 224,76 246,76" marker-end="url(#a)"/>
+<path class="flow" d="M330,96 L330,106" marker-end="url(#a)"/>
+<path class="flow" d="M330,158 L330,168" marker-end="url(#a)"/>
+<path class="flow" d="M414,192 C434,192 438,82 458,82" marker-end="url(#a)"/>
+<path class="flow" d="M558,108 L558,118" marker-end="url(#a)"/>
+<path class="flow" d="M558,158 L558,168" marker-end="url(#a)"/>
+<path class="flow" d="M658,192 C678,192 680,82 702,82" marker-end="url(#a)"/>
+<path class="flow" d="M786,108 L786,118" marker-end="url(#a)"/>
+
+<!-- gate exit -->
+<path class="flow wn" d="M414,132 L436,132" marker-end="url(#aw)"/>
+<text class="xs wnf" x="418" y="124">stop</text>
+
+<!-- memory loop back -->
+<path class="flow b2" stroke-dasharray="4 3" d="M786,216 L786,244 L330,244 L330,232" marker-end="url(#a)"/>
+<text class="xs f2" x="470" y="258">tomorrow this signature is a dedup hit — the loop closes through memory</text>
+
+<!-- ── the funnel ────────────────────────────────────────────── -->
+<line class="flow" x1="16" y1="292" x2="884" y2="292" stroke-width="1" stroke-dasharray="2 4"/>
+<text class="xs dim" x="16" y="284">THE FUNNEL — one ordinary day</text>
+
+<text class="num f1" x="30" y="326">~4,000</text>
+<text class="s" x="30" y="343">events</text>
+<text class="xs dim" x="30" y="358">24h of ERROR-level</text>
+<text class="xs dim" x="30" y="371">mobile log lines</text>
+
+<text class="num" x="200" y="326">→</text>
+<text class="num f1" x="246" y="326">~25</text>
+<text class="s" x="246" y="343">signatures</text>
+<text class="xs dim" x="246" y="358">from one aggregation,</text>
+<text class="xs dim" x="246" y="371">zero documents read</text>
+
+<text class="num" x="400" y="326">→</text>
+<text class="num f2" x="446" y="326">~10</text>
+<text class="s" x="446" y="343">survive the gate</text>
+<text class="xs dim" x="446" y="358">new or surging only;</text>
+<text class="xs dim" x="446" y="371">ranked, then bounded</text>
+
+<text class="num" x="600" y="326">→</text>
+<text class="num f4" x="646" y="326">5–6</text>
+<text class="s" x="646" y="343">findings</text>
+<text class="xs dim" x="646" y="358">the model merges those</text>
+<text class="xs dim" x="646" y="371">sharing a root cause</text>
+
+<text class="num" x="782" y="326">→</text>
+<text class="num f4" x="818" y="326">1</text>
+<text class="s" x="818" y="343">digest</text>
+<text class="xs dim" x="818" y="358">that a person</text>
+<text class="xs dim" x="818" y="371">actually reads</text>
+
+<!-- ── footer note ───────────────────────────────────────────── -->
+<line class="flow" x1="16" y1="400" x2="884" y2="400" stroke-width="1" stroke-dasharray="2 4"/>
+<text class="s f2" x="16" y="424">The gate is the product</text>
+<text class="xs dim" x="16" y="440">Without stage 2 this is a cron job that re-reports yesterday's issues every morning — which trains the team to mute the</text>
+<text class="xs dim" x="16" y="454">channel inside a week. At that point it is worse than nothing, having consumed the team's willingness to be notified.</text>
+<text class="xs dim" x="16" y="472">Cost scales with findings, not log volume: a 400× traffic increase does not change the model bill. That is what the top-N bound buys.</text>
+</svg>

@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile Log Triage — from invisible logs to a morning digest</title>
+<style>
+:root {
+  --bg:#ffffff; --panel:#f6f8fa; --ink:#1f2933; --dim:#5b6b7c; --line:#d6dde4;
+  --a1:#2f7dd1; --a2:#8a5cd6; --a3:#c2740a; --a4:#2f8f5b; --warn:#c0392b;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0d1117; --panel:#161b22; --ink:#e6edf3; --dim:#9aa7b4; --line:#2b333c;
+    --a1:#6cb0f5; --a2:#b18cf0; --a3:#e3a13a; --a4:#56c98a; --warn:#f0776a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin:0; padding:0; height:100%; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.deck { height:100vh; overflow:hidden; position:relative; }
+.slide {
+  position:absolute; inset:0; display:none; flex-direction:column;
+  padding: clamp(20px, 4vh, 48px) clamp(24px, 6vw, 88px);
+  overflow-y:auto;
+}
+.slide.on { display:flex; }
+h1 { font-size: clamp(28px, 4.4vw, 50px); line-height:1.08; margin:0 0 .3em; letter-spacing:-.02em; }
+h2 { font-size: clamp(19px, 2.4vw, 30px); line-height:1.12; margin:0 0 .12em; letter-spacing:-.01em; }
+.kicker { font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); margin:0 0 .9em; }
+.lede { font-size: clamp(15px, 1.4vw, 19px); color:var(--dim); max-width:62ch; margin:0 0 1.1em; }
+p, li { max-width: 72ch; }
+.sub { color: var(--dim); }
+code, .mono { font-family: var(--mono); font-size:.9em; }
+.grid { display:grid; gap:13px; margin: 0 0 14px; }
+.g2 { grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); }
+.g3 { grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); }
+.g4 { grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); }
+.card {
+  background: var(--panel); border:1px solid var(--line); border-radius:10px;
+  padding:13px 16px;
+}
+.card h3 { margin:0 0 .3em; font-size:14.5px; }
+.card p  { margin:0; font-size:13px; line-height:1.5; color:var(--dim); }
+.card.hi { border-color: var(--a2); border-width:2px; }
+.card.wn { border-color: var(--warn); border-width:2px; }
+.card.ok { border-color: var(--a4); border-width:2px; }
+/* .card p sets a small size, so these need to out-specify it */
+.stat, .card .stat, .fstep .stat {
+  font-size: clamp(24px, 3.2vw, 38px); font-weight:700; line-height:1;
+  margin:0 0 .3em; letter-spacing:-.02em;
+}
+.stat.a1 { color:var(--a1); } .stat.a2 { color:var(--a2); }
+.stat.a3 { color:var(--a3); } .stat.a4 { color:var(--a4); }
+.card .stat + p { font-size:13px; }
+.flow {
+  font-family: var(--mono); font-size: clamp(10px, 1vw, 12.5px); line-height:1.6;
+  background: var(--panel); border:1px solid var(--line); border-radius:10px;
+  padding:15px 18px; overflow-x:auto; white-space:pre; color:var(--ink); margin:0 0 14px;
+}
+.funnel { display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; margin: 8px 0 20px; }
+.fstep { flex:1 1 130px; }
+.fbar { border-radius:5px; margin-bottom:8px; }
+table { border-collapse:collapse; font-size:13.5px; margin:0 0 12px; }
+th, td { text-align:left; padding:6px 16px 6px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+th { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); font-weight:600; }
+th.step { font-size:15px; letter-spacing:0; text-transform:none; color:var(--a2); font-weight:700; }
+.quote {
+  border-left:3px solid var(--a2); padding:2px 0 2px 16px; margin: 2px 0 14px;
+  font-size: clamp(15px,1.5vw,19px); line-height:1.38;
+}
+.quote.wn { border-color: var(--warn); }
+ul.tight { margin:0 0 18px; padding-left:20px; }
+ul.tight li { margin-bottom:7px; font-size:14.5px; }
+.tag { display:inline-block; font-size:11px; letter-spacing:.06em; text-transform:uppercase;
+       padding:2px 8px; border-radius:20px; border:1px solid var(--line); color:var(--dim); }
+.spacer { flex:1 1 auto; min-height:8px; }
+footer {
+  display:flex; align-items:center; gap:14px; font-size:12px; color:var(--dim);
+  border-top:1px solid var(--line); padding-top:12px; margin-top:auto;
+}
+footer .fill { flex:1; }
+nav {
+  position:fixed; bottom:14px; right:16px; display:flex; gap:6px; align-items:center;
+  font-size:12px; color:var(--dim); background:var(--bg);
+  border:1px solid var(--line); border-radius:20px; padding:5px 8px 5px 12px;
+}
+nav button {
+  font:inherit; color:var(--ink); background:var(--panel);
+  border:1px solid var(--line); border-radius:14px; padding:2px 10px; cursor:pointer;
+}
+nav button:hover { border-color: var(--a1); }
+.bar { position:fixed; top:0; left:0; height:2px; background:var(--a1); transition:width .2s; z-index:5; }
+@media print { nav,.bar{display:none} .slide{display:flex!important;position:static;page-break-after:always;height:auto} .deck{height:auto;overflow:visible} }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="deck" id="deck">
+
+<!-- 1 ─────────────────────────────────────────────────────────── -->
+<section class="slide on">
+  <p class="kicker">Engineering write-up</p>
+  <h1>From invisible logs<br>to a morning digest</h1>
+  <p class="lede">A field-installer mobile app produced good logs and shipped none of them.
+  Two systems later, a short ranked list of researched, blamed, actionable findings arrives in
+  a team channel every morning — and nobody reads a log file to get it.</p>
+  <div class="grid g4">
+    <div class="card"><p class="stat a1">~640</p><p>errors reaching the agent per day</p></div>
+    <div class="card"><p class="stat a2">5–6</p><p>findings that come out the other end</p></div>
+    <div class="card"><p class="stat a3">99.75%</p><p>of shipped lines were INFO — the reason production ships WARN+</p></div>
+    <div class="card"><p class="stat a4">~$0.10</p><p>model cost per daily run</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>Mobile Log Triage</span><span class="fill"></span><span class="sub">← → to navigate</span></footer>
+</section>
+
+<!-- 2 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">The problem</p>
+  <h2>The logs existed. Nobody could see them.</h2>
+  <p class="lede">When an installer hit a failure in the field, the only route to the evidence
+  was asking them to send a diagnostic bundle from the device — assuming they noticed, assuming
+  they bothered, assuming the app hadn't been killed since.</p>
+  <div class="grid g2">
+    <div class="card"><h3>Meanwhile, on the backend</h3><p>Every service in the estate logged into a central ELK cluster that engineers already lived in all day.</p></div>
+    <div class="card hi"><h3>So the goal was unglamorous</h3><p>Put the mobile logs where the backend logs already are. No new tool to learn, no new dashboard to remember. The same Kibana, one extra filter.</p></div>
+  </div>
+  <h3 style="margin-top:8px">Two halves</h3>
+  <div class="grid g2">
+    <div class="card"><h3>1 · The pipeline</h3><p>Get the logs off the device and into the index — reliably, cheaply, and without becoming the reason the app is slow.</p></div>
+    <div class="card"><h3>2 · The agent</h3><p>Read them. Because making 640 errors a day <em>available</em> moves the problem rather than solving it.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>The problem</span><span class="fill"></span><span class="sub">2</span></footer>
+</section>
+
+<!-- 3 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part one · the pipeline</p>
+  <h2>Device to index</h2>
+  <div class="flow">Flutter app
+  Logger hook → LogShipper: in-memory buffer + on-disk queue
+  │  flush on 100 entries · 30s · app paused · reconnect
+  │  retry 200ms → 600ms → 1.8s, then persist to disk
+  ▼  HTTPS POST /v1/mobile-logs — batched JSON, bearer token
+
+Java relay  (Spring Boot · Java 21 virtual threads)
+  │  verify identity from the <b>token claim</b>, never the body
+  │  validate per entry: schema · ±24h clock skew · 5MB cap
+  ▼  structured JSON to container stdout, <b>synchronously</b>
+
+Cluster log collector → Logstash → Elasticsearch → Kibana</div>
+  <div class="grid g3">
+    <div class="card hi"><h3>Durability lives on the device</h3><p>The relay may never be the sole holder of a log line. Every entry is either still on the device or already accepted downstream.</p></div>
+    <div class="card"><h3>So 2xx means something</h3><p>The client uses it as its queue-eviction signal — which is why the relay must not answer early, and runs no async appender that could drop an acknowledged batch.</p></div>
+    <div class="card"><h3>Free horizontal scale</h3><p>No shared state to coordinate. Backpressure is honest: a slow pipeline backs up on the device, the only tier with storage nobody pays for.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>The pipeline</span><span class="fill"></span><span class="sub">3</span></footer>
+</section>
+
+<!-- 4 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part one · two things worth stealing</p>
+  <h2>The transport nobody had to build</h2>
+  <p class="lede">There was an entire design debate about the relay's next hop — a queue broker
+  versus a direct call into the log pipeline. Reconnect storms, durability guarantees,
+  backpressure, trust boundaries. The broker won on paper.</p>
+  <div class="quote">It was moot. An existing service in the cluster already wrote structured JSON to
+  <span class="mono">stdout</span>, and a cluster-wide collector did the rest. There was nothing to build.</div>
+  <div class="grid g2">
+    <div class="card ok"><h3>The generalizable version</h3><p>Before designing a transport into shared infrastructure, go read how the infrastructure is already fed. The cheapest integration is usually the one every neighbour already uses — and it's often not where the design conversation starts.</p></div>
+    <div class="card wn"><h3>It wasn't quite free</h3><p>“The collector digests arbitrary JSON automatically” didn't hold on first deploy: the whole line landed as one string and blew past a field length limit. One pipeline change later, the fields arrive namespaced — so every query and dashboard targets that prefix.</p></div>
+  </div>
+  <h2 style="margin-top:10px">Audit the logs before you ship them</h2>
+  <p class="lede" style="margin-bottom:12px">A ~2.5&nbsp;minute session produced 484 lines. About 70% was noise.</p>
+  <div class="grid g3">
+    <div class="card"><h3>384 items, three times</h3><p>A config list dumped verbatim into one 4,500-character line — three times per session, because a save path re-read its own write.</p></div>
+    <div class="card"><h3>60 lines for 20 flags</h3><p>Each feature flag logged an intent line plus a request-start and request-finish pair, to report that all twenty returned 200.</p></div>
+    <div class="card wn"><h3>And the actual failure?</h3><p>Logged as <span class="mono">Failed to validate: 500</span>. The server's error body — the part that says why — appeared only in an analytics event.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>Shipping is a forcing function for log quality</span><span class="fill"></span><span class="sub">4</span></footer>
+</section>
+
+<!-- 5 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · the agent</p>
+  <h2>Available is not the same as addressed</h2>
+  <p class="lede">The pipeline worked. ~640 errors a day were now perfectly queryable, and
+  nobody was going to query them. That's the honest starting point for the second half.</p>
+  <div class="flow">daily 07:00
+  ↓  pull the last 24h of mobile ERRORs
+  ↓  cluster into signatures — <b>in the search engine, no documents fetched</b>
+  ↓  dedup against durable seen-state      → known and not surging? <b>stop here</b>
+  ↓  rank by novelty × volume × severity, take top ~10
+  ↓  investigate: <b>one</b> batched model call, with tools + prior conclusions
+  ↓  blame the culprit commit — only where the error is plausibly code
+  ↓  ranked digest → team chat   (or a one-line all-clear)
+  ↓  write back: seen-state · conclusions · a run-ledger row</div>
+  <div class="grid g2">
+    <div class="card"><h3>Built as a visible node graph</h3><p>Not a service. The goal included getting a skeptical team to adopt automation they hadn't asked for — and “why did it say that?” is answered by clicking a node, not by asking the person who wrote it.</p></div>
+    <div class="card"><h3>One piece of custom code</h3><p>The blame service, and only because the git host had no code-search index. A capability gap is a much better reason to write code than preference.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>The triage agent</span><span class="fill"></span><span class="sub">5</span></footer>
+</section>
+
+<!-- 6 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · the funnel</p>
+  <h2>~4,000 events. One digest.</h2>
+  <div class="funnel">
+    <div class="fstep"><div class="fbar" style="height:96px;background:var(--a1)"></div><p class="stat a1" style="font-size:26px">~4,000</p><p class="sub" style="font-size:13px">events — 24h of ERROR-level lines</p></div>
+    <div class="fstep"><div class="fbar" style="height:58px;background:var(--a1);opacity:.75"></div><p class="stat a1" style="font-size:26px">~25</p><p class="sub" style="font-size:13px">signatures, from one aggregation, zero documents read</p></div>
+    <div class="fstep"><div class="fbar" style="height:34px;background:var(--a2)"></div><p class="stat a2" style="font-size:26px">~10</p><p class="sub" style="font-size:13px">survive the dedup gate, then get ranked and bounded</p></div>
+    <div class="fstep"><div class="fbar" style="height:20px;background:var(--a4)"></div><p class="stat a4" style="font-size:26px">5–6</p><p class="sub" style="font-size:13px">findings — the model merges those sharing a root cause</p></div>
+    <div class="fstep"><div class="fbar" style="height:10px;background:var(--a4);opacity:.7"></div><p class="stat a4" style="font-size:26px">1</p><p class="sub" style="font-size:13px">digest that a person actually reads</p></div>
+  </div>
+  <div class="grid g3">
+    <div class="card hi"><h3>The gate is the product</h3><p>Without dedup this is a cron job that re-reports yesterday's issues every morning — which trains the team to mute the channel inside a week. Then it's <em>worse</em> than nothing, having spent the team's willingness to be notified.</p></div>
+    <div class="card"><h3>Cluster in the engine</h3><p>Fetch-then-group-in-code hits the 10k document ceiling the moment traffic ramps — and then silently reports on a truncated slice of the day.</p></div>
+    <div class="card"><h3>Cost tracks findings, not volume</h3><p>A 400× traffic increase doesn't change the model bill. That's what the top-N bound buys, and why it's a cost control as much as a product one.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>Thousands to a handful</span><span class="fill"></span><span class="sub">6</span></footer>
+</section>
+
+<!-- 7 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · a bug that taught something</p>
+  <h2>Don't hash the clusterer's own output</h2>
+  <p class="lede">The first production digest re-reported an already-known, already-ticketed
+  issue. The store had it. The dedup logic was correct.</p>
+  <table>
+    <tr><th style="width:130px">What happened</th><td>The text clusterer emitted a <em>near-duplicate</em> pattern for the same underlying error — one extra token, different word order. Different string, different hash, so it read as never-seen-before.</td></tr>
+    <tr><th>Why</th><td>Text categorization isn't token-stable run to run; its output depends on that run's sample. Hash it and your identity function inherits the instability — known issues resurface at random, which is the exact failure the gate exists to prevent.</td></tr>
+    <tr><th>The fix</th><td><span class="mono">lowercase → split → sorted-unique tokens → join → djb2</span>. Immune to word-order drift and to a duplicated or dropped token. The raw pattern is still stored, for humans to read.</td></tr>
+    <tr><th>The check</th><td>Against 72 known signatures it merged <b>exactly one pair</b> — and that pair <em>was</em> the same issue phrased two ways.</td></tr>
+  </table>
+  <div class="grid g2">
+    <div class="card ok"><h3>Lesson one</h3><p>Never derive a stable identity from a component whose output isn't stable. Normalize into your own identity space first.</p></div>
+    <div class="card ok"><h3>Lesson two</h3><p>When you introduce a lossy normalization, measure the merge rate against your existing corpus before shipping. “One pair out of 72, and it was correct” is the sentence that makes it safe to deploy.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>Fingerprinting</span><span class="fill"></span><span class="sub">7</span></footer>
+</section>
+
+<!-- 8 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · the research loop</p>
+  <h2>Discipline, not cleverness</h2>
+  <p class="lede">A summarizer that produces a confident wrong root cause is worse than no
+  summarizer: it costs the team the time to disprove it, and costs the tool its credibility
+  permanently. So the interesting content here is all constraints.</p>
+  <div class="grid g2">
+    <div class="card hi"><h3>Pre-commit the verification method</h3><p>Before running any lookup, write what evidence would confirm each hypothesis and what would refute it. Up front it's a prediction; afterwards it's a rationalization — and a model asked to justify a conclusion it already reached always succeeds.</p></div>
+    <div class="card"><h3>Source layers as perspectives</h3><p>Mobile code · webview · firmware · connectivity · backend. Each interrogates the signature with its own questions, which stops the model anchoring on the first plausible cause.</p></div>
+    <div class="card"><h3>Confirmed needs ≥2 independent signals</h3><p>Trend, blast radius, and version correlation are independent of each other. One signal caps a finding at <em>Likely</em>.</p></div>
+    <div class="card"><h3>Never emit a bare fix</h3><p>Every suggestion carries a confidence grade and a discriminating check. When signal is thin, the honest output is a research direction — not a guess in a fix's clothing.</p></div>
+  </div>
+  <table>
+    <tr><th>What one lookback is worth</th><th>Unaided</th><th>After one historical lookback</th></tr>
+    <tr><td>Analytics send failure</td><td class="sub">“a scary error”</td><td>5 events, 1 installer, brand new → low, watch it</td></tr>
+    <tr><td>Null dereference</td><td class="sub">model <em>guessed</em> a regression in the current release</td><td>652 events across three releases → long-latent, and the blamed commit was 14 months old</td></tr>
+  </table>
+  <div class="spacer"></div>
+  <footer><span>Deterministic floor, agentic ceiling</span><span class="fill"></span><span class="sub">8</span></footer>
+</section>
+
+<!-- 9 ─────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · blame</p>
+  <h2>At the version they actually ran</h2>
+  <div class="flow">{ message_literal, app_version }  →  { file, line, commit, author, date, ticket }
+
+app_version  3.4.1+340001   →   tag  3.4.1_1_R   ← the ref is <b>data from the log line</b>
+
+git grep  -n -I -e "&lt;static literal&gt;"  &lt;ref&gt;     literal → file, line
+git blame -w -C -C -C -L &lt;line&gt;,&lt;line&gt; &lt;ref&gt;     line    → commit
+git log   --follow -- &lt;file&gt;                      survive renames</div>
+  <div class="grid g3">
+    <div class="card wn"><h3>Not a shallow clone</h3><p>A blobless partial clone is fast <em>and</em> keeps full history. A <span class="mono">--depth 1</span> clone attributes every line to the tip commit: you get an answer, it's confident, and it's garbage.</p></div>
+    <div class="card"><h3>Not the default branch</h3><p>Blaming <span class="mono">main</span> credits whoever last touched the file since — frequently someone with no connection to the bug — and the line numbers have drifted anyway.</p></div>
+    <div class="card ok"><h3>It must be able to say no</h3><p>Confidence is <span class="mono">high</span> / <span class="mono">low</span> / <span class="mono">none</span>. A service that always returns <em>something</em> teaches everyone to distrust all of it. Returning nothing is what makes <span class="mono">high</span> mean something.</p></div>
+  </div>
+  <div class="quote">The unexpected result: <b>a commit date is a better regression signal than a log lookback</b> — because log history only reaches back as far as your pipeline has existed, which at that point was days. So blame runs deterministically on every eligible finding, rather than when the model thinks to ask.</div>
+  <div class="spacer"></div>
+  <footer><span>Version-exact blame</span><span class="fill"></span><span class="sub">9</span></footer>
+</section>
+
+<!-- 10 ────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · delivery</p>
+  <h2>Push, and pull</h2>
+  <div class="grid g2">
+    <div class="card"><h3>The digest — it pushes</h3><p>Every morning, to the channel the team already lives in. Severity, blast radius, culprit with a link to the blamed line, tickets, and a graded resolution with its how-to-confirm.</p></div>
+    <div class="card"><h3>Ask — it answers</h3><p>Post a question in a channel; the same brain investigates and replies in-thread, reading and writing the same memory. Conclusions compound in both directions.</p></div>
+    <div class="card ok"><h3>Post an all-clear on quiet days</h3><p>“Nothing to report” and “the job is broken” look identical in a chat channel — and the second one can persist for weeks.</p></div>
+    <div class="card"><h3>Human-in-the-loop first</h3><p>A person reviewed the digest before it went out until the content earned autonomy. An automated channel that posts something embarrassing in week one doesn't get a week two.</p></div>
+  </div>
+  <h2 style="margin-top:10px">And then it answered itself, four times</h2>
+  <div class="quote wn">Posting the reply <b>mutates the root message</b> — it now has a reply. So the platform fires a
+  fresh change notification for the <b>same message id</b> → re-fetch the question → answer again → post
+  again. An infinite loop, live, four duplicate replies deep.</div>
+  <div class="grid g3">
+    <div class="card"><h3>The first fix had a race</h3><p>Idempotency via workflow static data, which only commits at execution <em>end</em> — so two overlapping deliveries both read an empty seen-set.</p></div>
+    <div class="card ok"><h3>The real fix</h3><p>Right before replying, fetch the thread's replies and abort if the bot already answered. For mutual exclusion, check the resource you're about to mutate — not a cache of your intent.</p></div>
+    <div class="card"><h3>And a negative result</h3><p>The trigger fires only on top-level messages, <b>never</b> on thread replies — verified by producing a real reply and watching zero executions. So multi-turn needs a poller, and was deferred.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>Delivery and Ask</span><span class="fill"></span><span class="sub">10</span></footer>
+</section>
+
+<!-- 11 ────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · the failure worth the most</p>
+  <h2>A shared memory that agreed with itself</h2>
+  <p class="lede">Someone asked about a crash. The agent replied: <em>“Confirmed — this is
+  tracked as ticket X.”</em> The blame was right. The ticket was a test-coverage ticket that
+  happened to touch the same file. The crash was untracked.</p>
+  <table>
+    <tr><th class="step" style="width:30px">①</th><td>The seeding baseline recorded the nuance correctly, <em>in prose</em>: “ticket X is adjacent to this area, not tracking this bug.”</td></tr>
+    <tr><th class="step">②</th><td>Seeding flattened that into the row's single ticket field. <b>The caveat had nowhere to live.</b></td></tr>
+    <tr><th class="step">③</th><td>The prompt said, reasonably: “if it matches a known signature, cite its ticket — don't re-investigate.” So the agent skipped the tracker check and echoed the field.</td></tr>
+    <tr><th class="step">④</th><td>It counted the catalog entry <b>and</b> a stored insight as two independent signals → graded <b>Confirmed</b>. Both descended from the same seed — the insight had inherited the ticket from the catalog a week earlier.</td></tr>
+    <tr><th class="step">⑤</th><td>Then it wrote its “Confirmed” conclusion back, making the echo self-reinforcing.</td></tr>
+  </table>
+  <div class="grid g2">
+    <div class="card wn"><h3>The tell</h3><p>The answer cited a culprit commit and a ticket <em>with no link between them</em> — the commit's subject never mentioned it. The ticket had been bolted on from the catalog rather than derived from evidence.</p></div>
+    <div class="card ok"><h3>The repair</h3><p>A cataloged ticket is a <b>claim to verify this run</b>, not a fact. And a catalog entry plus an insight derived from it count as <b>one</b> signal. The two-signal rule was sound; the implementation had no notion of provenance.</p></div>
+  </div>
+  <div class="quote wn">A cached fact laundered through a stored conclusion <em>looks</em> like independent corroboration.
+  If your agent has memory, your corroboration rule has to track <b>provenance</b>, not count citations.</div>
+  <div class="spacer"></div>
+  <footer><span>The echo chamber</span><span class="fill"></span><span class="sub">11</span></footer>
+</section>
+
+<!-- 12 ────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Part two · supervision</p>
+  <h2>What ran, who asked, what it cost</h2>
+  <p class="lede">A thin read-only service and one HTML page. This layer changed how the
+  platform was <em>received</em> more than how it behaved — before it existed, reasonable
+  questions about the thing had no answer short of asking the person who built it.</p>
+  <div class="grid g3">
+    <div class="card"><h3>Two sources, joined on execution id</h3><p>The workflow writes a business-event row it knows about; the backend reads the platform's executions API for the technical truth. The agent node hides token usage from downstream nodes — it's only reachable there.</p></div>
+    <div class="card"><h3>Sum across every model call</h3><p>An agent loops, so one run contains N calls. Take the first or last and your number is wrong by a factor of the loop count.</p></div>
+    <div class="card"><h3>Persist what you compute</h3><p>The platform prunes old executions. Retention windows are somebody else's decision and can change without telling you.</p></div>
+    <div class="card ok"><h3>Estimate, label, reconcile</h3><p>The platform's token count is its own estimate. Every displayed figure says so, the rate is one documented constant, and it's reconciled monthly against real billing. A dashboard that presents an estimate as a bill gets contradicted once, then distrusted entirely.</p></div>
+    <div class="card"><h3>One file, no build step</h3><p>Vanilla JS and hand-rolled inline SVG charts. For a handful of panels a bar chart is thirty lines; a library adds a build, a dependency, a bundle, and a supply-chain surface.</p></div>
+    <div class="card"><h3>Read-only, key server-side</h3><p>Which is the whole reason it's a service and not a static page.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <footer><span>Supervision and spend</span><span class="fill"></span><span class="sub">12</span></footer>
+</section>
+
+<!-- 13 ────────────────────────────────────────────────────────── -->
+<section class="slide">
+  <p class="kicker">Closing</p>
+  <h2>What I'd tell you before you start</h2>
+  <div class="grid g2">
+    <div class="card hi"><h3>Spend five minutes producing one real instance of every assumption</h3><p>A clusterer's token stability. Which token type a gateway hands you. What mutating a message does to a trigger. When workflow state commits. Whether an event fires at all. None of these were findable by reading documentation, and every one was cheap to find by running a single deliberate case.</p></div>
+    <div class="card"><h3>Re-derive a rationale after you build the thing</h3><p>Four of the biggest reversals shared a shape: a decision made correctly from the information available, whose premises then expired. The failure mode isn't bad judgment — it's not going back to check.</p></div>
+    <div class="card"><h3>Negative tests can't detect an unregistered handler</h3><p>An auth fix shipped inert behind a green build, because the new filter chain was never wired in and the existing tests only asserted 401s — which the old path returned identically. Every auth change needs one test that can only pass if the new code runs.</p></div>
+    <div class="card"><h3>Trust is the scarce resource, not accuracy</h3><p>The failure mode of a triage tool isn't being wrong — it's being wrong <em>confidently</em>. Grading, a how-to-confirm on every suggestion, a mute switch, an all-clear heartbeat, and a blame service that can say “no” all exist for the same reason.</p></div>
+  </div>
+  <div class="quote">Read the whole write-up: 12 design notes, the sanitized workflow exports, the data model,
+  and the decision log with what each reversal cost.</div>
+  <div class="spacer"></div>
+  <footer><span>Mobile Log Triage</span><span class="fill"></span><span class="sub">13 / 13</span></footer>
+</section>
+
+</div>
+
+<nav>
+  <span id="count">1 / 13</span>
+  <button id="prev" aria-label="Previous slide">←</button>
+  <button id="next" aria-label="Next slide">→</button>
+</nav>
+
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var i = 0;
+  var count = document.getElementById('count');
+  var bar = document.getElementById('bar');
+
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach(function (s, k) { s.classList.toggle('on', k === i); });
+    count.textContent = (i + 1) + ' / ' + slides.length;
+    bar.style.width = ((i + 1) / slides.length * 100) + '%';
+    if (location.hash !== '#' + (i + 1)) history.replaceState(null, '', '#' + (i + 1));
+    slides[i].scrollTop = 0;
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { show(i + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { show(i - 1); e.preventDefault(); }
+    else if (e.key === 'Home') { show(0); }
+    else if (e.key === 'End') { show(slides.length - 1); }
+  });
+  document.getElementById('next').addEventListener('click', function () { show(i + 1); });
+  document.getElementById('prev').addEventListener('click', function () { show(i - 1); });
+
+  var start = null;
+  document.addEventListener('touchstart', function (e) { start = e.changedTouches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (start === null) return;
+    var dx = e.changedTouches[0].clientX - start;
+    if (Math.abs(dx) > 60) show(i + (dx < 0 ? 1 : -1));
+    start = null;
+  }, { passive: true });
+
+  var n = parseInt((location.hash || '').replace('#', ''), 10);
+  show(isNaN(n) ? 0 : n - 1);
+})();
+</script>
+</body>
+</html>
