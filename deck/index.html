@@ -113,7 +113,7 @@ nav button:hover { border-color: var(--a1); }
   <div class="grid g4">
     <div class="card"><p class="stat a1">~500k</p><p>errors a day reaching the agent, after the August rollout</p></div>
     <div class="card"><p class="stat a2">~90,000:1</p><p>reduced to findings — a 5-minute read instead of half a million lines</p></div>
-    <div class="card"><p class="stat a3">253×</p><p>volume growth absorbed with no code change</p></div>
+    <div class="card"><p class="stat a3">253×</p><p>volume growth absorbed — one sampler added, no redesign</p></div>
     <div class="card"><p class="stat a4">~$3/mo</p><p>total model cost to triage all of it</p></div>
   </div>
   <div class="spacer"></div>
@@ -225,7 +225,7 @@ Cluster log collector → Logstash → Elasticsearch → Kibana</div>
   </div>
   <div class="grid g3">
     <div class="card hi"><h3>The gate is the product</h3><p>Without dedup this is a cron job that re-reports yesterday's issues every morning — which trains the team to mute the channel inside a week. Then it's <em>worse</em> than nothing, having spent the team's willingness to be notified.</p></div>
-    <div class="card ok"><h3>The ramp came</h3><p>On 4 Aug 2026 the production rollout took errors from ~2,000/day to ~500,000/day — <b>253× overnight</b>. Nothing in the clustering stage changed. Fetch-then-group-in-code would have spent that week confidently describing the first 10,000 documents of half a million.</p></div>
+    <div class="card ok"><h3>The ramp came</h3><p>On 4 Aug 2026 the rollout took errors from ~2,000/day to ~500,000/day — <b>253× overnight</b>. The document ceiling never bit; fetch-then-group would have spent that week describing the first 10,000 docs of half a million. <b>A second wall did bite</b> — the aggregation outran Kibana's 120s timeout — and the fix was a sampler in front of it, not a rewrite. Designing against one limit doesn't clear the others.</p></div>
     <div class="card"><h3>Cost tracks findings, not volume</h3><p>The 253× jump didn't change the model bill — the batched call still receives ten signatures. If your cost scales with log volume, the model is in the wrong place.</p></div>
   </div>
   <div class="spacer"></div>

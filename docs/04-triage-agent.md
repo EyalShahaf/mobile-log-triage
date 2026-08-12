@@ -89,8 +89,10 @@ filter is the difference between ~515,000 documents and ~955,000.
 ### 3 · Cluster into signatures
 
 Engine-side, with a text-categorization aggregation and `size: 0` — **zero documents fetched**.
-Blast-radius statistics nest under each pattern in the same query. Details and the fingerprint
-subtlety in [05-fingerprinting.md](05-fingerprinting.md).
+Blast-radius statistics nest under each pattern in the same query. Since the volume ramp a cheap
+count and a computed sampling probability run in front of it, so the aggregation always processes
+~100k documents and stays inside the query timeout. Details, the fingerprint subtlety, and what
+sampling costs you in [05-fingerprinting.md](05-fingerprinting.md).
 
 ### 4 · Dedup
 

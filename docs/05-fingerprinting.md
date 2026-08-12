@@ -67,8 +67,9 @@ The rollout landed on **4 August 2026**:
 | … | … |
 | 11 Aug | 540,757 |
 
-A ~253× increase, most of it inside 48 hours. Nothing in this stage changed. The aggregation
-returned 361 signatures instead of 25 and the pipeline carried on.
+A ~253× increase, most of it inside 48 hours. The aggregation returned 361 signatures instead of
+25, and the approach held: still engine-side, still `size: 0`, no document ceiling, no silent
+truncation.
 
 Had it been implemented the obvious way — fetch the day's errors, group them in code — 4 August
 is the day it would have started returning the first 10,000 documents of half a million and
@@ -76,7 +77,40 @@ reporting on them with total confidence. **Not an error. Not an alert. A digest 
 described 2% of the day.** That is the specific failure the `size: 0` aggregation was chosen to
 avoid, and it would have been extremely hard to notice from the output.
 
-Two things generalize:
+### But a different ceiling did bite
+
+Being honest about this, because the tidy version of the story is wrong: the stage **did** need a
+change. Not for the reason it was designed against.
+
+At ~515,000 documents the categorization aggregation started running past **Kibana's 120-second
+socket timeout**. The result-set ceiling was never the problem — `size: 0` had already removed it.
+The problem was *query time*, which nobody had modelled.
+
+The fix is one extra hop in front of the clustering:
+
+```
+ELK · 24h ERROR count (cheap)  →  compute sample p  →  ELK · cluster (24h ERRORs)
+```
+
+A cheap count first, then a sampling probability chosen so the aggregation always processes on the
+order of 100k documents regardless of the day's volume. One node and a few lines of arithmetic —
+and it only works at all because this stage is looking for *patterns*: a sample large enough to
+contain every signature that matters, with per-signature counts scaled back up by `1/p`.
+
+Note what the difference in remedy cost tells you. The engine-side design needed a sampler bolted
+in front. The fetch-and-group design would have needed **replacing**, mid-incident, during the
+busiest week the platform had seen. Same symptom class, two orders of magnitude apart in blast
+radius.
+
+**Two consequences worth recording**, both of which make the
+[long tail](#ranking) worse rather than better:
+
+- Per-signature counts are now **estimates**. Anything comparing them across the sampling change
+  is comparing different measurements.
+- A signature with a handful of events in half a million **may not appear in the sample at all**.
+  Rare-but-real signatures are now probabilistically invisible, not merely unranked.
+
+Three things generalize:
 
 - **When you know a step change is coming, design for the far side of it.** The cost here was
   writing an aggregation instead of a loop — hours, once. The cost of the other choice would have
@@ -84,6 +118,9 @@ Two things generalize:
 - **A truncation bug that produces plausible output is worse than a crash.** If clustering had
   thrown at 10,001 documents, someone would have fixed it that morning. Returning a confident
   summary of an arbitrary 2% slice is the failure mode you find months later, by accident.
+- **Designing against one limit does not clear the others.** The document ceiling was anticipated
+  and neutralised; the query timeout behind it was not. Scale usually has more than one wall, and
+  removing the first one just means you meet the second at speed.
 
 ### Clustering normalizes the message, not the record
 
@@ -183,7 +220,9 @@ this bound exists:
 The ranking got substantially more load-bearing after the ramp, and this is the part of the design
 that post-ramp reality strains rather than validates. With 361 signatures a day, the top 10 cover
 67% of events and the top 50 cover 94% — so a long tail of low-volume signatures now never gets
-looked at unless it surges into the top ten. At 25 signatures a day, "top 10" was most of the
+looked at unless it surges into the top ten. Sampling
+([above](#but-a-different-ceiling-did-bite)) sharpens that: a rare signature may not reach the
+ranking at all, because it may not be in the sample. At 25 signatures a day, "top 10" was most of the
 picture; at 361 it is a genuine sampling decision. Raising N is the wrong reflex (it costs
 proportionally and lengthens a digest nobody would finish); the better answer is probably a
 low-priority sweep on a longer cadence, so the tail is seen weekly rather than never.

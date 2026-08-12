@@ -55,7 +55,7 @@
 <rect class="box" x="30" y="106" width="172" height="52" rx="6"/>
 <text class="h" x="42" y="124">cluster, engine-side</text>
 <text class="xs dim mono" x="42" y="138">categorize_text, size: 0</text>
-<text class="xs dim" x="42" y="151">no documents fetched</text>
+<text class="xs dim" x="42" y="151">count → sample p → cluster</text>
 
 <rect class="box" x="30" y="168" width="172" height="48" rx="6"/>
 <text class="s" x="42" y="186">fingerprint</text>
@@ -164,5 +164,5 @@
 <text class="s f2" x="16" y="424">~90,000 errors in, one finding out — and the gate is what makes that possible</text>
 <text class="xs dim" x="16" y="440">Without stage 2 this is a cron job that re-reports yesterday's issues every morning — which trains the team to mute the</text>
 <text class="xs dim" x="16" y="454">channel inside a week. At that point it is worse than nothing, having consumed the team's willingness to be notified.</text>
-<text class="xs dim" x="16" y="472">The 4 Aug 2026 rollout took error volume from ~2,000/day to ~500,000/day — 253× — and this stage did not change. Cost tracks findings, not volume.</text>
+<text class="xs dim" x="16" y="472">The 4 Aug 2026 rollout took error volume from ~2,000/day to ~500,000/day — 253×. The document ceiling never bit; a 120s query timeout did, so a sampler sits in front now.</text>
 </svg>

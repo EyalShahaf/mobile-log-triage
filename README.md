@@ -45,8 +45,10 @@ genuinely worse problem than an alerting rule. A few things that fell out of bui
   errors to group them in JavaScript hits the 10k-document ceiling the moment traffic ramps —
   and then silently reports on a truncated slice. This one stopped being hypothetical on
   4 August 2026, when the production rollout took error volume from ~2,000/day to ~500,000/day
-  overnight. An aggregation with `size: 0` absorbed a 253× increase with no code change, because
-  it fetches *nothing* — [05-fingerprinting.md](docs/05-fingerprinting.md#the-ramp-came).
+  overnight. An aggregation with `size: 0` took a 253× increase without ever meeting that ceiling,
+  because it fetches *nothing*. A **different** wall did appear — the aggregation began exceeding
+  Kibana's 120s query timeout — and the remedy was a sampler in front of it rather than a rewrite.
+  Both halves of that are in [05-fingerprinting.md](docs/05-fingerprinting.md#the-ramp-came).
 - **Hashing the clusterer's own output is a trap.** Text categorization isn't token-stable
   between runs, so a raw-string fingerprint drifts and yesterday's known issue comes back as
   new. Normalizing before hashing was the fix, and finding out took a re-reported bug in
@@ -118,9 +120,11 @@ Measured on **12 Aug 2026**, eight days after the production rollout:
 
 The row worth dwelling on is the ramp. The design was built for a volume step that hadn't
 happened yet; it happened on 4 August, and the two decisions made *because* of it — clustering in
-the search engine and bounding the model call by findings rather than by events — are the reason
-nothing had to change when it did. Details in
-[05-fingerprinting.md](docs/05-fingerprinting.md#the-ramp-came).
+the search engine and bounding the model call by findings rather than by events — are why absorbing
+it cost **one extra node** rather than a rewrite. It did cost that node: a query-time ceiling
+appeared behind the document ceiling, and a sampler now runs in front of the clustering. Both the
+win and its asterisk are in
+[05-fingerprinting.md](docs/05-fingerprinting.md#but-a-different-ceiling-did-bite).
 
 > Figures above are log-store measurements taken on 12 Aug 2026. The findings-per-run and
 > per-run cost numbers date from the July operating period and were not re-measured for this
