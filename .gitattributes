@@ -1,0 +1,12 @@
+# Normalize line endings for text.
+* text=auto eol=lf
+*.png binary
+
+# The deck and the dashboard are documentation artifacts, not a web app — keep
+# them out of the language statistics so the repo isn't reported as "HTML 100%".
+deck/*.html      linguist-documentation
+dashboard/*.html linguist-documentation
+
+# The workflow exports are machine-produced (a sanitizer rewrites every string in
+# the tree), so collapse them in diffs and exclude them from language stats.
+workflows/*.workflow.json linguist-generated
