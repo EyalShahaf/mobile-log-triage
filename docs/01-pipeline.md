@@ -144,15 +144,30 @@ total.
 
 Once real traffic flowed, the volume distribution decided the rollout policy:
 
+A real device on staging, shipping *every* level, gave the distribution that decided the policy:
+
 | Level | Share of shipped lines |
 |---|---|
 | INFO | **99.75%** — and 96% of that was a single network category |
 | WARN | ~0.1% — mostly missing-translation noise |
-| ERROR | ~0.1% — ~640/day, the useful part |
+| ERROR | ~0.1% |
 
 Shipping everything was never going to be affordable or useful. Production ships at `WARN`
 and above via a remotely-tunable minimum level — roughly a 400× reduction — with INFO
-available on demand when someone needs it for targeted debugging.
+available on demand when someone needs it for targeted debugging. Verified in production eight
+days after rollout: mobile `INFO` volume is **zero**, so the min-level gate is doing its job.
+
+What arrives instead, at full fleet scale (measured 12 Aug 2026, 24h):
+
+| Stream | Volume |
+|---|---|
+| mobile `ERROR` | **515,458** |
+| mobile `WARN` | ~440,000 |
+| relay's own logs | ~117,000, almost all INFO |
+
+For scale: the week before the rollout, mobile `ERROR` ran at ~2,000/day. Whatever you measure
+pre-ramp, assume the real number is two to three orders of magnitude away, and design for that
+rather than for what you can see.
 
 This is worth measuring *before* designing retention. The capacity conversation with the
 infrastructure team went much better with a measured per-session line count than it would

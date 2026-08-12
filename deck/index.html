@@ -111,9 +111,9 @@ nav button:hover { border-color: var(--a1); }
   Two systems later, a short ranked list of researched, blamed, actionable findings arrives in
   a team channel every morning — and nobody reads a log file to get it.</p>
   <div class="grid g4">
-    <div class="card"><p class="stat a1">~640</p><p>errors reaching the agent per day</p></div>
+    <div class="card"><p class="stat a1">~500k</p><p>errors/day reaching the agent, after the August rollout</p></div>
     <div class="card"><p class="stat a2">5–6</p><p>findings that come out the other end</p></div>
-    <div class="card"><p class="stat a3">99.75%</p><p>of shipped lines were INFO — the reason production ships WARN+</p></div>
+    <div class="card"><p class="stat a3">361</p><p>signatures a day — what the clustering turns that into</p></div>
     <div class="card"><p class="stat a4">~$0.10</p><p>model cost per daily run</p></div>
   </div>
   <div class="spacer"></div>
@@ -134,7 +134,7 @@ nav button:hover { border-color: var(--a1); }
   <h3 style="margin-top:8px">Two halves</h3>
   <div class="grid g2">
     <div class="card"><h3>1 · The pipeline</h3><p>Get the logs off the device and into the index — reliably, cheaply, and without becoming the reason the app is slow.</p></div>
-    <div class="card"><h3>2 · The agent</h3><p>Read them. Because making 640 errors a day <em>available</em> moves the problem rather than solving it.</p></div>
+    <div class="card"><h3>2 · The agent</h3><p>Read them. Because making half a million errors a day <em>available</em> moves the problem rather than solving it.</p></div>
   </div>
   <div class="spacer"></div>
   <footer><span>The problem</span><span class="fill"></span><span class="sub">2</span></footer>
@@ -193,8 +193,8 @@ Cluster log collector → Logstash → Elasticsearch → Kibana</div>
 <section class="slide">
   <p class="kicker">Part two · the agent</p>
   <h2>Available is not the same as addressed</h2>
-  <p class="lede">The pipeline worked. ~640 errors a day were now perfectly queryable, and
-  nobody was going to query them. That's the honest starting point for the second half.</p>
+  <p class="lede">The pipeline worked. Half a million errors a day were now perfectly queryable,
+  and nobody was going to query them. That's the honest starting point for the second half.</p>
   <div class="flow">daily 07:00
   ↓  pull the last 24h of mobile ERRORs
   ↓  cluster into signatures — <b>in the search engine, no documents fetched</b>
@@ -215,18 +215,18 @@ Cluster log collector → Logstash → Elasticsearch → Kibana</div>
 <!-- 6 ─────────────────────────────────────────────────────────── -->
 <section class="slide">
   <p class="kicker">Part two · the funnel</p>
-  <h2>~4,000 events. One digest.</h2>
+  <h2>~515,000 events. One digest.</h2>
   <div class="funnel">
-    <div class="fstep"><div class="fbar" style="height:96px;background:var(--a1)"></div><p class="stat a1" style="font-size:26px">~4,000</p><p class="sub" style="font-size:13px">events — 24h of ERROR-level lines</p></div>
-    <div class="fstep"><div class="fbar" style="height:58px;background:var(--a1);opacity:.75"></div><p class="stat a1" style="font-size:26px">~25</p><p class="sub" style="font-size:13px">signatures, from one aggregation, zero documents read</p></div>
-    <div class="fstep"><div class="fbar" style="height:34px;background:var(--a2)"></div><p class="stat a2" style="font-size:26px">~10</p><p class="sub" style="font-size:13px">survive the dedup gate, then get ranked and bounded</p></div>
+    <div class="fstep"><div class="fbar" style="height:96px;background:var(--a1)"></div><p class="stat a1" style="font-size:26px">~515k</p><p class="sub" style="font-size:13px">events — 24h of ERROR-level lines</p></div>
+    <div class="fstep"><div class="fbar" style="height:58px;background:var(--a1);opacity:.75"></div><p class="stat a1" style="font-size:26px">361</p><p class="sub" style="font-size:13px">signatures, from one aggregation, zero documents read</p></div>
+    <div class="fstep"><div class="fbar" style="height:34px;background:var(--a2)"></div><p class="stat a2" style="font-size:26px">~10</p><p class="sub" style="font-size:13px">top-ranked go forward — 67% of all events</p></div>
     <div class="fstep"><div class="fbar" style="height:20px;background:var(--a4)"></div><p class="stat a4" style="font-size:26px">5–6</p><p class="sub" style="font-size:13px">findings — the model merges those sharing a root cause</p></div>
     <div class="fstep"><div class="fbar" style="height:10px;background:var(--a4);opacity:.7"></div><p class="stat a4" style="font-size:26px">1</p><p class="sub" style="font-size:13px">digest that a person actually reads</p></div>
   </div>
   <div class="grid g3">
     <div class="card hi"><h3>The gate is the product</h3><p>Without dedup this is a cron job that re-reports yesterday's issues every morning — which trains the team to mute the channel inside a week. Then it's <em>worse</em> than nothing, having spent the team's willingness to be notified.</p></div>
-    <div class="card"><h3>Cluster in the engine</h3><p>Fetch-then-group-in-code hits the 10k document ceiling the moment traffic ramps — and then silently reports on a truncated slice of the day.</p></div>
-    <div class="card"><h3>Cost tracks findings, not volume</h3><p>A 400× traffic increase doesn't change the model bill. That's what the top-N bound buys, and why it's a cost control as much as a product one.</p></div>
+    <div class="card ok"><h3>The ramp came</h3><p>On 4 Aug 2026 the production rollout took errors from ~2,000/day to ~500,000/day — <b>250× overnight</b>. Nothing in the clustering stage changed. Fetch-then-group-in-code would have spent that week confidently describing the first 10,000 documents of half a million.</p></div>
+    <div class="card"><h3>Cost tracks findings, not volume</h3><p>The 250× jump didn't change the model bill — the batched call still receives ten signatures. If your cost scales with log volume, the model is in the wrong place.</p></div>
   </div>
   <div class="spacer"></div>
   <footer><span>Thousands to a handful</span><span class="fill"></span><span class="sub">6</span></footer>

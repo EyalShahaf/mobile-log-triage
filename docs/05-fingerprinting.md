@@ -1,12 +1,12 @@
 # 05 · Fingerprinting and dedup
 
-Thousands of events a day, most of them the same handful of problems repeated. This stage
+Half a million events a day, most of them the same few hundred problems repeated. This stage
 collapses them, and decides what counts as *new*.
 
 ## Cluster in the engine, not in your code
 
 The obvious implementation is: fetch the day's errors, normalize each message in a loop, group
-by hash. It works fine at a few hundred documents a day and breaks completely later.
+by hash. It works fine at a few thousand documents a day and breaks completely later.
 
 The failure isn't gradual. Search engines cap how many documents a single query returns
 (10,000, typically), and you hit that ceiling the moment traffic ramps — which for a mobile app
@@ -44,8 +44,46 @@ So the clustering happens **engine-side**, with a text-categorization aggregatio
 
 One query, no document ceiling, and the blast-radius statistics come back **nested under each
 pattern** rather than requiring a second pass. A small code node reshapes the buckets into
-signatures. On real data this produced ~25 clusters from a week of errors, each already carrying
-its dimensions.
+signatures. On the pre-rollout data this produced ~25 clusters from a week of errors, each already
+carrying its dimensions; at full fleet scale it returns ~361 from a single day.
+
+### The ramp came
+
+This decision was made in June, on a defensive argument: current volume was ~2,000 errors a day,
+the full production rollout was pending, and a fetch-then-group implementation would break at some
+unknown future point. That is exactly the kind of reasoning that gets cut in review as premature.
+
+The rollout landed on **4 August 2026**:
+
+| Date | Mobile `ERROR` / day |
+|---|---|
+| 1 Aug | 1,497 |
+| 2 Aug | 2,563 |
+| 3 Aug | 2,038 |
+| **4 Aug** | **100,055** |
+| 5 Aug | 435,776 |
+| 6 Aug | 539,390 |
+| 7 Aug | 488,225 |
+| … | … |
+| 11 Aug | 540,757 |
+
+A ~250× increase, most of it inside 48 hours. Nothing in this stage changed. The aggregation
+returned 361 signatures instead of 25 and the pipeline carried on.
+
+Had it been implemented the obvious way — fetch the day's errors, group them in code — 4 August
+is the day it would have started returning the first 10,000 documents of half a million and
+reporting on them with total confidence. **Not an error. Not an alert. A digest that silently
+described 2% of the day.** That is the specific failure the `size: 0` aggregation was chosen to
+avoid, and it would have been extremely hard to notice from the output.
+
+Two things generalize:
+
+- **When you know a step change is coming, design for the far side of it.** The cost here was
+  writing an aggregation instead of a loop — hours, once. The cost of the other choice would have
+  been a silently wrong digest during the busiest week the platform had seen.
+- **A truncation bug that produces plausible output is worse than a crash.** If clustering had
+  thrown at 10,001 documents, someone would have fixed it that morning. Returning a confident
+  summary of an arbitrary 2% slice is the failure mode you find months later, by accident.
 
 ### Clustering normalizes the message, not the record
 
@@ -137,9 +175,18 @@ Survivors are scored by **novelty × volume × severity**, and the top ~10 go fo
 this bound exists:
 
 - It caps investigation cost per run, and cost scales with the number of findings rather than
-  log volume. A 400× traffic increase doesn't change the model bill.
+  log volume. The 250× traffic increase on 4 August did not change the model bill, because the
+  batched call still receives ten signatures.
 - More than about ten items in a digest is a list nobody reads. The bound is a product
   constraint that happens to also be a cost constraint.
+
+The ranking got substantially more load-bearing after the ramp, and this is the part of the design
+that post-ramp reality strains rather than validates. With 361 signatures a day, the top 10 cover
+67% of events and the top 50 cover 94% — so a long tail of low-volume signatures now never gets
+looked at unless it surges into the top ten. At 25 signatures a day, "top 10" was most of the
+picture; at 361 it is a genuine sampling decision. Raising N is the wrong reflex (it costs
+proportionally and lengthens a digest nobody would finish); the better answer is probably a
+low-priority sweep on a longer cadence, so the tail is seen weekly rather than never.
 
 ## What the store looks like
 

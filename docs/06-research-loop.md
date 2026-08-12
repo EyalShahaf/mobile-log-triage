@@ -19,7 +19,7 @@ store* and *new in the world* are different claims, and only one of them is inte
 single historical lookback separates them — and turns a scary-looking error into a graded,
 ranked finding.
 
-Concretely, from real runs:
+Concretely, from real runs during the pre-rollout period:
 
 | Signature | Without lookback | With lookback |
 |---|---|---|

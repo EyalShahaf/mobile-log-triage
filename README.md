@@ -42,9 +42,11 @@ genuinely worse problem than an alerting rule. A few things that fell out of bui
   forbidden from being the only place a log line lives. That one constraint removes the
   entire "did we lose logs when the pod died?" class of question — [03-relay.md](docs/03-relay.md).
 - **Clustering has to happen in the search engine, not in your code.** Fetching the day's
-  errors to group them in JavaScript hits the 10k-document ceiling the moment traffic ramps.
-  An aggregation with `size: 0` collapses thousands of events into tens of signatures having
-  fetched *nothing* — [05-fingerprinting.md](docs/05-fingerprinting.md).
+  errors to group them in JavaScript hits the 10k-document ceiling the moment traffic ramps —
+  and then silently reports on a truncated slice. This one stopped being hypothetical on
+  4 August 2026, when the production rollout took error volume from ~2,000/day to ~500,000/day
+  overnight. An aggregation with `size: 0` absorbed a 250× increase with no code change, because
+  it fetches *nothing* — [05-fingerprinting.md](docs/05-fingerprinting.md#the-ramp-came).
 - **Hashing the clusterer's own output is a trap.** Text categorization isn't token-stable
   between runs, so a raw-string fingerprint drifts and yesterday's known issue comes back as
   new. Normalizing before hashing was the fix, and finding out took a re-reported bug in
@@ -101,13 +103,26 @@ Full diagrams: [diagrams/](diagrams/).
 
 Useful for calibrating whether any of this applies to you:
 
+Measured on **12 Aug 2026**, eight days after the production rollout:
+
 | | |
 |---|---|
-| Error volume reaching the agent | ~640/day — small enough that an LLM per finding is affordable |
-| Events → signatures | thousands → ~25 clusters → ~5–10 findings after dedup and merging |
-| Level distribution when shipping everything | **99.75% INFO** (96% of it one network category) → production ships `WARN`+, a ~400× reduction |
-| Cost per digest run | ~$0.07–0.15 in model tokens; cost scales with *findings*, not log volume |
+| Mobile `ERROR` volume | **~500,000/day** — 515,458 in the last 24h, ~3.0 M since the 4 Aug ramp |
+| The week before the ramp | **~2,000/day.** The rollout multiplied error volume ~250× overnight |
+| Events → signatures | ~515,000 events → **361 signatures** in 24h. Top 10 cover 67% of events, top 50 cover 94% |
+| Fleet behind it | ~6,800 installers · ~8,700 devices · ~16,700 sessions per day |
+| Level policy | Production ships `WARN`+, so mobile `INFO` is **zero** by design. When a staging device shipped every level, 99.75% of it was `INFO` (96% of that one network category) — which is what settled the policy |
+| Cost per digest run | ~$0.07–0.15 in model tokens, **unchanged by the 250× jump** — the batched call is bounded by top-N findings, not by log volume |
 | Time to blame a log literal | ~65 ms `git grep` across the tree, against a warm blobless clone |
+
+The rows worth dwelling on are the second and the last. The design was built for a ramp that
+hadn't happened yet; it happened on 4 August, and the two decisions that were made *because* of
+it — clustering in the engine and bounding the model call by findings — are the reason nothing
+had to change. Details in [05-fingerprinting.md](docs/05-fingerprinting.md#the-ramp-came).
+
+> Figures above are log-store measurements taken on 12 Aug 2026. The findings-per-run and
+> per-run cost numbers date from the July operating period and were not re-measured for this
+> write-up; the *bound* on them is structural, but treat the exact values as of July.
 
 ## The documents
 

@@ -147,7 +147,11 @@ team's willingness to be notified.
 **A3 · Cluster engine-side with a text-categorization aggregation at `size: 0`.**
 Fetch-then-group-in-code hits the 10k document ceiling the moment traffic ramps, and then silently
 reports on a truncated slice. Nested aggregations return per-signature blast radius in the same
-query. Validated at 25 clusters on real data.
+query. Validated at 25 clusters on pre-rollout data — and then **vindicated on 4 August 2026**,
+when the production rollout took mobile errors from ~2,000/day to ~500,000/day. Nothing in the
+stage changed; the aggregation returned 361 signatures instead of 25. The fetch-and-group
+implementation would have spent that week confidently describing the first 10,000 documents of
+half a million. See [05](05-fingerprinting.md#the-ramp-came).
 
 **A4 · Preserve dimensions; clustering normalizes the message, not the record.**
 Installers, devices, sessions, versions, and platforms ride alongside each signature and every raw

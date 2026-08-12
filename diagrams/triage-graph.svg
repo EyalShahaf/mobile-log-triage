@@ -128,24 +128,24 @@
 
 <!-- ── the funnel ────────────────────────────────────────────── -->
 <line class="flow" x1="16" y1="292" x2="884" y2="292" stroke-width="1" stroke-dasharray="2 4"/>
-<text class="xs dim" x="16" y="284">THE FUNNEL — one ordinary day</text>
+<text class="xs dim" x="16" y="284">THE FUNNEL — one ordinary day (measured 12 Aug 2026, after the production rollout)</text>
 
-<text class="num f1" x="30" y="326">~4,000</text>
+<text class="num f1" x="30" y="326">~515,000</text>
 <text class="s" x="30" y="343">events</text>
-<text class="xs dim" x="30" y="358">24h of ERROR-level</text>
-<text class="xs dim" x="30" y="371">mobile log lines</text>
+<text class="xs dim" x="30" y="358">24h of ERROR-level lines,</text>
+<text class="xs dim" x="30" y="371">from ~6,800 installers</text>
 
 <text class="num" x="200" y="326">→</text>
-<text class="num f1" x="246" y="326">~25</text>
+<text class="num f1" x="246" y="326">361</text>
 <text class="s" x="246" y="343">signatures</text>
 <text class="xs dim" x="246" y="358">from one aggregation,</text>
 <text class="xs dim" x="246" y="371">zero documents read</text>
 
 <text class="num" x="400" y="326">→</text>
 <text class="num f2" x="446" y="326">~10</text>
-<text class="s" x="446" y="343">survive the gate</text>
-<text class="xs dim" x="446" y="358">new or surging only;</text>
-<text class="xs dim" x="446" y="371">ranked, then bounded</text>
+<text class="s" x="446" y="343">past gate + rank</text>
+<text class="xs dim" x="446" y="358">top-ranked go forward —</text>
+<text class="xs dim" x="446" y="371">67% of all events</text>
 
 <text class="num" x="600" y="326">→</text>
 <text class="num f4" x="646" y="326">5–6</text>
@@ -164,5 +164,5 @@
 <text class="s f2" x="16" y="424">The gate is the product</text>
 <text class="xs dim" x="16" y="440">Without stage 2 this is a cron job that re-reports yesterday's issues every morning — which trains the team to mute the</text>
 <text class="xs dim" x="16" y="454">channel inside a week. At that point it is worse than nothing, having consumed the team's willingness to be notified.</text>
-<text class="xs dim" x="16" y="472">Cost scales with findings, not log volume: a 400× traffic increase does not change the model bill. That is what the top-N bound buys.</text>
+<text class="xs dim" x="16" y="472">The 4 Aug 2026 rollout took error volume from ~2,000/day to ~500,000/day — 250× — and this stage did not change. Cost tracks findings, not volume.</text>
 </svg>

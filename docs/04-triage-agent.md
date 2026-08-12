@@ -2,8 +2,8 @@
 
 Once the logs are in Kibana, somebody has to read them. Nobody was going to.
 
-That's the honest starting point. A pipeline that makes ~640 errors a day queryable has moved
-the problem, not solved it — the errors are now *available* rather than *addressed*. What
+That's the honest starting point. A pipeline that makes ~500,000 errors a day queryable has
+moved the problem, not solved it — the errors are now *available* rather than *addressed*. What
 closes the gap is something that reads them every morning and hands the team a short list.
 
 ## What it does
@@ -36,8 +36,8 @@ A second workflow, [Ask](09-delivery-and-ask.md), is the pull counterpart: post 
 channel and the same brain investigates and replies in-thread, reading and writing the same
 memory.
 
-Thousands of events become ~25 clusters become ~5–10 findings. That last collapse is the whole
-product.
+Half a million events become ~361 signatures become a handful of findings. That last collapse is
+the whole product.
 
 ## Why a visible node graph, not a service
 
@@ -82,9 +82,9 @@ log.level  = "ERROR"                     # WARN is a later iteration
 @timestamp >= now-24h
 ```
 
-Hundreds of documents a day, not the thousands that all levels would return. Scope is a design
-decision, not a performance one: a firehose that includes WARN would have been dominated by
-missing-translation noise and the signal would have drowned on day one.
+Scope is a design decision, not a performance one: including WARN would roughly double the volume
+with mostly missing-translation noise, and the signal would drown. At current fleet scale that
+filter is the difference between ~515,000 documents and ~955,000.
 
 ### 3 · Cluster into signatures
 
@@ -215,5 +215,5 @@ same handling.
 
 ---
 
-**Next:** [05-fingerprinting.md](05-fingerprinting.md) — turning thousands of events into tens
-of signatures.
+**Next:** [05-fingerprinting.md](05-fingerprinting.md) — turning half a million events into a few
+hundred signatures.

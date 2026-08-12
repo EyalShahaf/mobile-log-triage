@@ -86,6 +86,15 @@ per-run cost was cents. The dominant cost driver is the **number of findings**, 
 which is why the top-N bound in [05](05-fingerprinting.md#ranking) is a cost control as much as a
 product one.
 
+That claim got a real test. On 4 August 2026 the production rollout multiplied log volume ~250×
+([05](05-fingerprinting.md#the-ramp-came)). Because the batched model call receives the ranked
+top-N and nothing else, the per-run token cost is structurally unaffected — the clustering that
+absorbs the volume happens in the search engine, for free. **If your cost scales with log volume,
+you have put the model somewhere it shouldn't be.**
+
+(The spend figures here are from the July operating period. The structural argument above survives
+the ramp by construction; the exact dollar values were not re-measured for this write-up.)
+
 ## The implementation
 
 Deliberately thin: a small FastAPI service and one HTML page.

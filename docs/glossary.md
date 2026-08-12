@@ -24,8 +24,9 @@ Events ──fingerprint──▶ Signature ──researched in a run──▶ F
 | **Surging** | A known signature whose rate has spiked against its own baseline. Treated as new for research purposes. |
 | **Suppressed** | A signature manually muted — real, understood, and not worth reporting again. |
 
-The Event → Signature distinction is the one worth being strict about. "We had 4,000 errors
-yesterday" and "we had 25 problems yesterday" are both true and only one of them is useful.
+The Event → Signature distinction is the one worth being strict about. "We had half a million
+errors yesterday" and "we had 361 problems yesterday, ten of which mattered" are both true and
+only one of them is useful.
 
 ## Resolution-confidence ladder
 

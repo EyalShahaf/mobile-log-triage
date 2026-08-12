@@ -5,7 +5,7 @@ Three SVGs, each aimed at one thing that's hard to see from prose.
 | Diagram | Shows |
 |---|---|
 | [`pipeline.svg`](pipeline.svg) | Device → relay → shared log pipeline, and **where durability lives** — the constraint that shapes the whole ingest design |
-| [`triage-graph.svg`](triage-graph.svg) | The four stages of the daily workflow, plus **the funnel**: ~4,000 events → ~25 signatures → ~10 survivors → 5–6 findings → 1 digest |
+| [`triage-graph.svg`](triage-graph.svg) | The four stages of the daily workflow, plus **the funnel**: ~515,000 events → ~361 signatures → top ~10 → 5–6 findings → 1 digest |
 | [`state-and-memory.svg`](state-and-memory.svg) | The three shared stores, who reads and writes each, and **the echo chamber** — the five steps by which a shared memory came to agree with itself |
 
 ## Rendering
