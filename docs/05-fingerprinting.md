@@ -67,7 +67,7 @@ The rollout landed on **4 August 2026**:
 | … | … |
 | 11 Aug | 540,757 |
 
-A ~250× increase, most of it inside 48 hours. Nothing in this stage changed. The aggregation
+A ~253× increase, most of it inside 48 hours. Nothing in this stage changed. The aggregation
 returned 361 signatures instead of 25 and the pipeline carried on.
 
 Had it been implemented the obvious way — fetch the day's errors, group them in code — 4 August
@@ -175,7 +175,7 @@ Survivors are scored by **novelty × volume × severity**, and the top ~10 go fo
 this bound exists:
 
 - It caps investigation cost per run, and cost scales with the number of findings rather than
-  log volume. The 250× traffic increase on 4 August did not change the model bill, because the
+  log volume. The 253× traffic increase on 4 August did not change the model bill, because the
   batched call still receives ten signatures.
 - More than about ten items in a digest is a list nobody reads. The bound is a product
   constraint that happens to also be a cost constraint.

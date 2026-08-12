@@ -111,10 +111,10 @@ nav button:hover { border-color: var(--a1); }
   Two systems later, a short ranked list of researched, blamed, actionable findings arrives in
   a team channel every morning — and nobody reads a log file to get it.</p>
   <div class="grid g4">
-    <div class="card"><p class="stat a1">~500k</p><p>errors/day reaching the agent, after the August rollout</p></div>
-    <div class="card"><p class="stat a2">5–6</p><p>findings that come out the other end</p></div>
-    <div class="card"><p class="stat a3">361</p><p>signatures a day — what the clustering turns that into</p></div>
-    <div class="card"><p class="stat a4">~$0.10</p><p>model cost per daily run</p></div>
+    <div class="card"><p class="stat a1">~500k</p><p>errors a day reaching the agent, after the August rollout</p></div>
+    <div class="card"><p class="stat a2">~90,000:1</p><p>reduced to findings — a 5-minute read instead of half a million lines</p></div>
+    <div class="card"><p class="stat a3">253×</p><p>volume growth absorbed with no code change</p></div>
+    <div class="card"><p class="stat a4">~$3/mo</p><p>total model cost to triage all of it</p></div>
   </div>
   <div class="spacer"></div>
   <footer><span>Mobile Log Triage</span><span class="fill"></span><span class="sub">← → to navigate</span></footer>
@@ -225,8 +225,8 @@ Cluster log collector → Logstash → Elasticsearch → Kibana</div>
   </div>
   <div class="grid g3">
     <div class="card hi"><h3>The gate is the product</h3><p>Without dedup this is a cron job that re-reports yesterday's issues every morning — which trains the team to mute the channel inside a week. Then it's <em>worse</em> than nothing, having spent the team's willingness to be notified.</p></div>
-    <div class="card ok"><h3>The ramp came</h3><p>On 4 Aug 2026 the production rollout took errors from ~2,000/day to ~500,000/day — <b>250× overnight</b>. Nothing in the clustering stage changed. Fetch-then-group-in-code would have spent that week confidently describing the first 10,000 documents of half a million.</p></div>
-    <div class="card"><h3>Cost tracks findings, not volume</h3><p>The 250× jump didn't change the model bill — the batched call still receives ten signatures. If your cost scales with log volume, the model is in the wrong place.</p></div>
+    <div class="card ok"><h3>The ramp came</h3><p>On 4 Aug 2026 the production rollout took errors from ~2,000/day to ~500,000/day — <b>253× overnight</b>. Nothing in the clustering stage changed. Fetch-then-group-in-code would have spent that week confidently describing the first 10,000 documents of half a million.</p></div>
+    <div class="card"><h3>Cost tracks findings, not volume</h3><p>The 253× jump didn't change the model bill — the batched call still receives ten signatures. If your cost scales with log volume, the model is in the wrong place.</p></div>
   </div>
   <div class="spacer"></div>
   <footer><span>Thousands to a handful</span><span class="fill"></span><span class="sub">6</span></footer>

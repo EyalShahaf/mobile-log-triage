@@ -86,7 +86,7 @@ per-run cost was cents. The dominant cost driver is the **number of findings**, 
 which is why the top-N bound in [05](05-fingerprinting.md#ranking) is a cost control as much as a
 product one.
 
-That claim got a real test. On 4 August 2026 the production rollout multiplied log volume ~250×
+That claim got a real test. On 4 August 2026 the production rollout multiplied log volume ~253×
 ([05](05-fingerprinting.md#the-ramp-came)). Because the batched model call receives the ranked
 top-N and nothing else, the per-run token cost is structurally unaffected — the clustering that
 absorbs the volume happens in the search engine, for free. **If your cost scales with log volume,
